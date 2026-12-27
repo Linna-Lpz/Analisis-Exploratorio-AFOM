@@ -45,9 +45,7 @@ if (length(nuevos_cran) > 0) {
 
 # 3. Paquetes de Bioconductor
 paquetes_bioc <- c(
-  "clusterProfiler",
-  "org.Hs.eg.db",
-  "ReactomePA"
+  "org.Hs.eg.db"
 )
 
 nuevos_bioc <- paquetes_bioc[!(paquetes_bioc %in% installed.packages()[, "Package"])]

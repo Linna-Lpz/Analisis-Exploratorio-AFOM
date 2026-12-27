@@ -4,7 +4,7 @@
 .RData
 .RDataTpm
 .Ruserdata
-.rds
+*.rds
 
 # Ignorar toda la carpeta de datos y resultados
 Datos/

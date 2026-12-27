@@ -71,9 +71,9 @@ A continuación se detalla la función de cada script del directorio `Scripts/`,
 | `06b_reduccion_dimensional_tSNE.R` | Proyección no lineal t-SNE del espacio. | Matriz RF o Coordenadas PCA | Coordenadas t-SNE, Visualización |
 | `06c_reduccion_dimensional_PCA.R` | Análisis de Componentes Principales clásico (PCA). | Matriz RF | Coordenadas PCA, Scree Plot |
 | `07_iterar_[algoritmo].R` | Ejecuta subdivisión recursiva de clústeres. | Clústeres base | Clústeres finales e iterados |
-| `08_etiquetas.R` / `08b_mstknn.R` | Convierte los identificadores NCBI a símbolos HGNC (Transformación) y arma las listas de genes por clúster (Minería de datos). | Nombres de los árboles y clústeres finales | Tabla de conversión y archivos de genes por clúster |
-| `09_enriquecimiento.R` (`09b`) | Análisis funcional biológico frente a Gene Ontology. | Listas HGNC | Tabla de términos enriquecidos |
-| `10_grafico_enriquecimiento.R` (`10b`)| Visualización de términos GO más significativos. | Tabla de enriquecimiento | Gráfico de burbujas GO |
+| `08_etiquetas.R` | Convierte los identificadores NCBI a símbolos HGNC (Transformación) y arma las listas de genes por clúster (Minería de datos). | Nombres de los árboles y clústeres finales | Tabla de conversión y archivos de genes por clúster |
+| `09_enriquecimiento.R` | Análisis funcional biológico frente a Gene Ontology. | Listas HGNC | Tabla de términos enriquecidos |
+| `10_grafico_enriquecimiento.R`| Visualización de términos GO más significativos. | Tabla de enriquecimiento | Gráfico de burbujas GO |
 | `11_mapa_de_calor.R` | Visualización integradora funcional (Heatmap). | Tabla de enriquecimiento | Heatmap cruzado de clústeres |
 | `12_validacion_nula_GO.R` | Modelo nulo para validación estocástica. | Listas HGNC de genes | Tabla y p-valor empírico, Histograma |
 | `evaluacion_sesgo.R` | Analiza el impacto analítico del injerto en árboles. | Topologías pre y post injerto | Gráfico de caja (sesgo evaluado) |
