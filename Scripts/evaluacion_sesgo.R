@@ -10,6 +10,7 @@ library(rlang)
 
 # 1. Cargar configuraciones y rutas globales
 source(here::here("Scripts", "config.R"))
+source(here::here("Scripts", "00_funciones_globales.R"))
 
 cat("\n=== INICIANDO VALIDACIÓN DE SESGO DE INJERTO VS ENRIQUECIMIENTO ===\n")
 
@@ -18,22 +19,22 @@ cat("\n=== INICIANDO VALIDACIÓN DE SESGO DE INJERTO VS ENRIQUECIMIENTO ===\n")
 algoritmo <- if (exists("ALGORITMO_DOWNSTREAM")) ALGORITMO_DOWNSTREAM else "AUTO"
 
 # 2. Cargar datos
-ruta_conteos  <- file.path(DIR_RESULTS, paste0("especies_analisis_", NOMBRE_BDD, ".xlsx"))
-ruta_clusters <- file.path(DIR_RESULTS, paste0("pca_coordenadas_", NOMBRE_BDD, ".xlsx"))
+ruta_conteos  <- file.path(DIR_SELECCION, paste0("especies_analisis_", NOMBRE_BDD, ".xlsx"))
+ruta_clusters <- file.path(DIR_MINERIA, paste0("pca_coordenadas_", NOMBRE_BDD, ".xlsx"))
 
 # Resolver la ruta del archivo de enriquecimiento según el algoritmo activo
 if (toupper(algoritmo) == "AUTO") {
   # Detectar automáticamente el primer archivo disponible
-  candidatos <- list.files(DIR_RESULTS,
+  candidatos <- list.files(DIR_EVALUACION,
     pattern = paste0("^enrichment_funcional_.*_", NOMBRE_BDD, "\\.xlsx$"),
     full.names = TRUE)
   if (length(candidatos) == 0)
-    stop("No se encontró ningún archivo de enriquecimiento en:\n  ", DIR_RESULTS,
+    stop("No se encontró ningún archivo de enriquecimiento en:\n  ", DIR_EVALUACION,
          "\nEjecuta primero 09_enriquecimiento.R")
   ruta_enriquecimiento <- candidatos[1]
   cat("  Enriquecimiento detectado automáticamente:", basename(ruta_enriquecimiento), "\n")
 } else {
-  ruta_enriquecimiento <- file.path(DIR_RESULTS,
+  ruta_enriquecimiento <- file.path(DIR_EVALUACION,
     paste0("enrichment_funcional_", gsub("-", "", tolower(algoritmo)), "_", NOMBRE_BDD, ".xlsx"))
   if (!file.exists(ruta_enriquecimiento))
     stop("Archivo de enriquecimiento no encontrado:\n  ", ruta_enriquecimiento,
@@ -42,10 +43,11 @@ if (toupper(algoritmo) == "AUTO") {
 }
 
 # a) Cobertura original por árbol (conteo de hojas/especies antes del injerto)
-archivos_bosque <- list.files(DIR_CACHE, pattern = "^bosque_.*\\.rds$", full.names = TRUE)
-if (length(archivos_bosque) == 0) stop("No hay bosque en cache.")
-bosque_rds <- archivos_bosque[which.min(file.size(archivos_bosque))]
-bosque <- readRDS(bosque_rds)
+# Bosque ORIGINAL (antes del injerto), leído por su ruta explícita. Antes se
+# elegía "el archivo de caché más pequeño", que acertaba solo por coincidencia.
+bosque <- leer_bosque_zip(directorio  = file.path(DIR_INPUT, CARPETA_ARBOLES),
+                          ext_interna = EXTENSION_ARBOLES,
+                          dir_cache   = DIR_CACHE)
 n_hojas_vec <- sapply(bosque, function(t) length(t$tip.label))
 
 df_cobertura <- data.frame(
@@ -56,18 +58,11 @@ df_cobertura <- data.frame(
 rm(bosque); gc(verbose = FALSE)
 
 # b) Asignaciones gen -> clúster (leemos desde Genes_Agrupados)
-df_asignaciones <- read.xlsx(ruta_clusters, sheet = "Genes_Agrupados", startRow = 2)
+df_asignaciones <- cargar_genes_clusters()
 
-# Asegurar que exista la columna 'Cluster' para el join
-if (!"Cluster" %in% colnames(df_asignaciones)) {
-  if ("Cluster_MSTKNN_Iter" %in% colnames(df_asignaciones)) {
-    df_asignaciones <- df_asignaciones %>% rename(Cluster = Cluster_MSTKNN_Iter)
-  } else {
-    # Tomar la última columna que empiece con Cluster por defecto
-    col_cluster <- tail(grep("Cluster", colnames(df_asignaciones), value = TRUE), 1)
-    df_asignaciones <- df_asignaciones %>% rename(Cluster = !!sym(col_cluster))
-  }
-}
+# Columna de clúster del algoritmo activo (se detiene si no existe)
+col_cluster <- resolver_columna_cluster(colnames(df_asignaciones), resolver_algoritmo())
+df_asignaciones$Cluster <- df_asignaciones[[col_cluster]]
 
 # c) Resumen de enriquecimiento por clúster para saber cuáles tienen señal
 df_enriquece_resumen <- read.xlsx(ruta_enriquecimiento, sheet = "Resumen", startRow = 2)
@@ -85,7 +80,7 @@ analisis_integrado <- df_asignaciones %>%
   mutate(
     Tiene_Enriquecimiento = ifelse(!is.na(N_Terminos_Sig) & N_Terminos_Sig > 0, 
                                    "Con Significado Biológico (Verde)", 
-                                   "Sin Enriquecimiento / Ruido (Rojo)")
+                                   "Sin Términos Significativos (Rojo)")
   ) %>%
   filter(!is.na(Cobertura))
 
@@ -146,6 +141,6 @@ p_val <- ggplot(analisis_integrado, aes(x = Tiene_Enriquecimiento, y = Cobertura
   )
 
 # 8. Guardar el gráfico (más ancho para que quepa el título/subtítulo completos)
-ruta_plot <- file.path(DIR_RESULTS, "validacion_sesgo_injerto_boxplot.png")
+ruta_plot <- file.path(DIR_EVALUACION, "validacion_sesgo_injerto_boxplot.png")
 ggsave(ruta_plot, plot = p_val, width = 10, height = 6.5, dpi = 300)
 cat("\nGráfico de validación guardado exitosamente en:", ruta_plot, "\n")

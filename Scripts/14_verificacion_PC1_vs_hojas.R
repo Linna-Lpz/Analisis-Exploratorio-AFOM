@@ -22,7 +22,7 @@ ruta_pca <- file.path(DIR_CACHE, "pca_resultado.rds")
 ruta_mat <- file.path(DIR_CACHE, "matriz_rf.rds")
 
 if (!file.exists(ruta_pca))
-  stop("Falta: ", ruta_pca, "\nEjecuta 05d_reduccion_dimensional_PCA.R")
+  stop("Falta: ", ruta_pca, "\nEjecuta 06c_reduccion_dimensional_PCA.R")
 if (!file.exists(ruta_mat))
   stop("Falta: ", ruta_mat, "\nEjecuta 04_calcular_matriz_rf.R")
 
@@ -201,7 +201,7 @@ if (!is.na(r_pearson)) {
       plot.caption  = element_text(color = "gray60", size = 8)
     )
 
-  ruta_plot <- file.path(DIR_RESULTS,
+  ruta_plot <- file.path(DIR_EVALUACION,
     paste0("verificacion_PC1_vs_hojas_", NOMBRE_BDD, ".png"))
   ggsave(ruta_plot, plot = p, width = 9, height = 6, dpi = 300)
   cat("  Grafico guardado:", ruta_plot, "\n")
@@ -231,7 +231,7 @@ resumen <- data.frame(
   stringsAsFactors = FALSE
 )
 
-ruta_csv <- file.path(DIR_RESULTS,
+ruta_csv <- file.path(DIR_EVALUACION,
   paste0("verificacion_PC1_vs_hojas_", NOMBRE_BDD, ".csv"))
 write.csv(resumen, ruta_csv, row.names = FALSE)
 cat("  CSV guardado:", ruta_csv, "\n")

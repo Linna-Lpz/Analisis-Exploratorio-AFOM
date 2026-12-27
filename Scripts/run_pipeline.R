@@ -16,7 +16,8 @@ source(here("Scripts", "00_funciones_globales.R"))
 # "AUTO" : El pipeline evaluará empíricamente los algoritmos y orquestará 
 #          los pasos siguientes (downstream) para el ganador (mejor Silhouette).
 # Alternativamente, puedes forzar el algoritmo de downstream usando uno de los siguientes:
-# "MST-kNN", "CLARA", "K-Means", "PAM"
+# "MST-kNN", "CLARA", "K-Means"
+# (PAM se evalúa en la comparativa, pero no tiene downstream: no existe 07_iterar_pam.R)
 ALGORITMO_DOWNSTREAM <- "AUTO"
 
 # -- Pasos a ejecutar (TRUE = ejecutar, FALSE = saltar) --
@@ -34,11 +35,14 @@ PASOS_EJECUTAR <- list(
   
   # PASOS DOWNSTREAM (Dependen del algoritmo seleccionado o AUTO)
   paso_07  = TRUE,  # 07 — Iterar clustering
-  paso_06a = TRUE,  # 06a — UMAP (Reducc. Dim.)
-  paso_06b = TRUE,  # 06b — t-SNE (Reducc. Dim.)
-  paso_06c = TRUE,  # 06c — PCA (Reducc. Dim.)
+  paso_06a = TRUE,  # 06a — UMAP (Reducc. Dim. — top 10 por tamaño)
+  paso_06b = TRUE,  # 06b — t-SNE (Reducc. Dim. — top 10 por tamaño)
+  paso_06c = TRUE,  # 06c — PCA (Reducc. Dim. — top 10 por tamaño)
   paso_08  = TRUE,  # 08 — Etiquetas HGNC
   paso_09  = TRUE,  # 09 — Enriquecimiento
+  paso_09a = TRUE,  # 09a — UMAP Post-Enriquecimiento (GO general + GO:BP)
+  paso_09b = TRUE,  # 09b — t-SNE Post-Enriquecimiento (GO general + GO:BP)
+  paso_09c = TRUE,  # 09c — PCA Post-Enriquecimiento (GO general + GO:BP)
   paso_10  = TRUE,  # 10 — Burbujas Enriquecimiento
   paso_11  = TRUE,  # 11 — Evaluación Sesgo
   paso_12  = TRUE   # 12 — Validación Nula (GO)
@@ -57,11 +61,11 @@ PASOS_BASE <- list(
   paso_02  = list("02 — Árbol medioide",                "Scripts/02_generar_arbol_medioide.R"),
   paso_03  = list("03 — Comparar medioide vs árboles", "Scripts/03_comparar_medioide_vs_arboles.R"),
   paso_04  = list("04 — Matriz Robinson-Foulds",       "Scripts/04_calcular_matriz_rf.R"),
-  paso_05a = list("05a — Clustering K-Means",          "Scripts/06a_clustering_kmeans.R"),
-  paso_05b = list("05b — Clustering PAM",              "Scripts/06b_clustering_pam.R"),
-  paso_05c = list("05c — Clustering CLARA",            "Scripts/06c_clustering_clara.R"),
-  paso_05d = list("05d — Clustering MST-kNN",          "Scripts/06d_clustering_mstknn.R"),
-  paso_05e = list("05e — Comparativa Silhouette",      "Scripts/06e_comparativa_silhouette_rf.R")
+  paso_05a = list("05a — Clustering K-Means",          "Scripts/05a_clustering_kmeans.R"),
+  paso_05b = list("05b — Clustering PAM",              "Scripts/05b_clustering_pam.R"),
+  paso_05c = list("05c — Clustering CLARA",            "Scripts/05c_clustering_clara.R"),
+  paso_05d = list("05d — Clustering MST-kNN",          "Scripts/05d_clustering_mstknn.R"),
+  paso_05e = list("05e — Comparativa Silhouette",      "Scripts/05e_comparativa_silhouette_rf.R")
 )
 
 # ==============================================================================
@@ -128,6 +132,11 @@ registrar_ejecucion <- function(log_df, res) {
 # ==============================================================================
 
 t_total_inicio <- proc.time()
+
+# Registro del entorno (versión de R, paquetes y g:Profiler) de esta corrida
+tryCatch(registrar_entorno(DIR_RESULTS),
+         error = function(e) cat("  [!] No se pudo registrar el entorno:", e$message, "\n"))
+
 cat("\n", strrep("*", 70), "\n")
 cat("   PIPELINE DINÁMICO AFOM — OrthoMaM\n")
 cat("   Inicio:", format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "\n")
@@ -172,11 +181,20 @@ if (!pipeline_interrumpido) {
   cat(strrep("=", 70), "\n")
   
   if (toupper(ALGORITMO_DOWNSTREAM) == "AUTO") {
-    cat("Evaluando empíricamente el mejor algoritmo desde caché (06e)...\n")
+    cat("Evaluando empíricamente el mejor algoritmo desde caché (05e)...\n")
     ruta_rds <- here("Resultados", "cache", "comparativa_silhouette_rf.rds")
     
     if (file.exists(ruta_rds)) {
       tabla_comp <- readRDS(ruta_rds)
+      # Solo compiten los algoritmos con downstream implementado
+      sin_downstream <- setdiff(tabla_comp$Algoritmo, names(COLUMNAS_CLUSTER))
+      if (length(sin_downstream) > 0) {
+        cat(sprintf("   (excluidos de la selección por no tener downstream: %s)\n",
+                    paste(sin_downstream, collapse = ", ")))
+      }
+      tabla_comp <- tabla_comp[tabla_comp$Algoritmo %in% names(COLUMNAS_CLUSTER) &
+                                 !is.na(tabla_comp$Silhouette), ]
+      if (nrow(tabla_comp) == 0) stop("[ERROR] Ningún algoritmo con downstream tiene Silhouette válida.")
       mejor_alg <- tabla_comp$Algoritmo[which.max(tabla_comp$Silhouette)]
       ALGORITMO_DOWNSTREAM <- mejor_alg
       cat(sprintf("=> GANADOR AUTOMÁTICO: %s\n", mejor_alg))
@@ -189,21 +207,27 @@ if (!pipeline_interrumpido) {
   
   # Seleccionar los scripts de downstream correspondientes al ganador
   # El script iterar se infiere con un switch para mantener el flujo unificado
+  if (!ALGORITMO_DOWNSTREAM %in% names(COLUMNAS_CLUSTER)) {
+    stop(sprintf("[ERROR] ALGORITMO_DOWNSTREAM = '%s' no tiene downstream implementado. Opciones: %s",
+                 ALGORITMO_DOWNSTREAM, paste(names(COLUMNAS_CLUSTER), collapse = ", ")))
+  }
+
   script_iterar <- switch(ALGORITMO_DOWNSTREAM,
-                          "CLARA" = "Scripts/07_iterar_clara.R",
+                          "CLARA"   = "Scripts/07_iterar_clara.R",
                           "K-Means" = "Scripts/07_iterar_k-means.R",
-                          "PAM" = "Scripts/07_iterar_pam.R",
-                          "MST-kNN" = "Scripts/07_iterar_mstknn.R",
-                          "Scripts/07_iterar.R") # fallback por si acaso
-  
+                          "MST-kNN" = "Scripts/07_iterar_mstknn.R")
+
   PASOS_DOWNSTREAM <- list(
-    paso_07 = list(paste("07 — Iterar", ALGORITMO_DOWNSTREAM),   script_iterar),
-    paso_06a = list(paste("06a — UMAP (Reducc. Dim.)", ALGORITMO_DOWNSTREAM),  "Scripts/05a_reduccion_dimensional_umap.R"),
-    paso_06b = list(paste("06b — t-SNE (Reducc. Dim.)", ALGORITMO_DOWNSTREAM), "Scripts/05c_reduccion_dimensional_tSNE.R"),
-    paso_06c = list(paste("06c — PCA (Reducc. Dim.)", ALGORITMO_DOWNSTREAM),   "Scripts/05d_reduccion_dimensional_PCA.R"),
-    paso_08 = list(paste("08 — Etiquetas HGNC", ALGORITMO_DOWNSTREAM), "Scripts/08_etiquetas.R"),
-    paso_09 = list(paste("09 — Enriquecimiento", ALGORITMO_DOWNSTREAM), "Scripts/09_enriquecimiento.R"),
-    paso_10 = list(paste("10 — Burbujas Enriquecimiento", ALGORITMO_DOWNSTREAM), "Scripts/10_grafico_enriquecimiento.R")
+    paso_07  = list(paste("07 — Iterar", ALGORITMO_DOWNSTREAM),   script_iterar),
+    paso_06a = list(paste("06a — UMAP (Reducc. Dim.)", ALGORITMO_DOWNSTREAM),  "Scripts/06a_reduccion_dimensional_umap.R"),
+    paso_06b = list(paste("06b — t-SNE (Reducc. Dim.)", ALGORITMO_DOWNSTREAM), "Scripts/06b_reduccion_dimensional_tSNE.R"),
+    paso_06c = list(paste("06c — PCA (Reducc. Dim.)", ALGORITMO_DOWNSTREAM),   "Scripts/06c_reduccion_dimensional_PCA.R"),
+    paso_08  = list(paste("08 — Etiquetas HGNC", ALGORITMO_DOWNSTREAM), "Scripts/08_etiquetas.R"),
+    paso_09  = list(paste("09 — Enriquecimiento", ALGORITMO_DOWNSTREAM), "Scripts/09_enriquecimiento.R"),
+    paso_09a = list(paste("09a — UMAP Post-Enriquecimiento", ALGORITMO_DOWNSTREAM),  "Scripts/06a_reduccion_dimensional_umap.R"),
+    paso_09b = list(paste("09b — t-SNE Post-Enriquecimiento", ALGORITMO_DOWNSTREAM), "Scripts/06b_reduccion_dimensional_tSNE.R"),
+    paso_09c = list(paste("09c — PCA Post-Enriquecimiento", ALGORITMO_DOWNSTREAM),   "Scripts/06c_reduccion_dimensional_PCA.R"),
+    paso_10  = list(paste("10 — Burbujas Enriquecimiento", ALGORITMO_DOWNSTREAM), "Scripts/10_grafico_enriquecimiento.R")
   )
   
   # Añadir Evaluación de Sesgo y Modelo Nulo Global si es que hay un downstream válido

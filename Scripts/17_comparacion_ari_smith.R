@@ -52,20 +52,25 @@ cat("Clustering MST-KNN sobre matriz de Smith...\n")
 
 set.seed(42)
 mst_res_smith <- mstknnclust::mst.knn(mat_smith_324)
-k_optimo_smith <- mst_res_smith$cnumber
+k_inicial_smith <- mst_res_smith$cnumber
+cat(sprintf("K inicial (Smith, mst-knn): %d\n", k_inicial_smith))
 
-cat(sprintf("K optimo (Smith, mst-knn): %d\n", k_optimo_smith))
+# Mismo procedimiento que el pipeline y que el control RF (script 15):
+# subdivisión iterativa con PARAMS_SUBDIVISION sobre la partición MST-kNN.
+estado_smith <- setNames(as.integer(mst_res_smith$cluster), names(mst_res_smith$cluster))
+res_sub_smith <- subdividir_iterativo(estado_smith, mat_smith_324,
+                                      params = PARAMS_SUBDIVISION, verbose = FALSE)
+cluster_smith  <- renumerar_clusters(res_sub_smith$estado)
+k_optimo_smith <- length(unique(cluster_smith))
+cat(sprintf("K final (Smith, mst-knn + subdivision): %d\n", k_optimo_smith))
 
 asig_smith_df <- data.frame(
-  Arbol         = names(mst_res_smith$cluster),
-  Cluster_Smith = as.integer(mst_res_smith$cluster),
+  Arbol         = names(cluster_smith),
+  Cluster_Smith = as.integer(cluster_smith),
   stringsAsFactors = FALSE
 )
 
-# =============================================================================
-# 4. COMPARAR CONTRA EL CLUSTERING RF (control_324_clustering_....xlsx)
-# =============================================================================
-ruta_cl_control <- file.path(DIR_RESULTS, paste0("control_324_clustering_", NOMBRE_BDD, ".xlsx"))
+ruta_cl_control <- file.path(DIR_EVALUACION, paste0("control_324_clustering_", NOMBRE_BDD, ".xlsx"))
 if (!file.exists(ruta_cl_control))
   stop("Archivo de clustering control no encontrado:\n  ", ruta_cl_control,
        "\nEjecuta primero 15_control_324_arboles_completos.R")
@@ -107,6 +112,6 @@ addWorksheet(wb, "ARI")
 writeData(wb, "ARI", resumen_ari)
 addWorksheet(wb, "Asignaciones")
 writeData(wb, "Asignaciones", comparacion)
-saveWorkbook(wb, file.path(DIR_RESULTS, paste0("control_324_smith_ari_", NOMBRE_BDD, ".xlsx")), overwrite = TRUE)
+saveWorkbook(wb, file.path(DIR_EVALUACION, paste0("control_324_smith_ari_", NOMBRE_BDD, ".xlsx")), overwrite = TRUE)
 
 cat("=== FIN ===\n")

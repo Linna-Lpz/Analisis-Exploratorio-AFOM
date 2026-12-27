@@ -183,6 +183,16 @@ if (METODO_CLUSTERING %in% c("clara", "kmeans")) {
     as.integer(mst_res$cluster),
     names(mst_res$cluster)
   )
+  k_inicial_mst <- k_optimo
+  cat(sprintf("  MST-kNN inicial: %d clusteres, %d arboles asignados\n",
+              k_inicial_mst, length(clustering_final)))
+
+  # Mismo procedimiento que el pipeline principal (script 07): subdivisión
+  # iterativa con PAM y PARAMS_SUBDIVISION sobre la partición MST-kNN.
+  res_sub_ctrl <- subdividir_iterativo(clustering_final, mat_324,
+                                       params = PARAMS_SUBDIVISION, verbose = TRUE)
+  clustering_final <- renumerar_clusters(res_sub_ctrl$estado)
+  k_optimo <- length(unique(clustering_final))
   
   # Calcular silhouette para el mst-knn optimo
   sil <- cluster::silhouette(clustering_final, as.dist(mat_324[names(clustering_final), names(clustering_final)]))
@@ -232,7 +242,7 @@ wb_cl <- agregar_hoja_formateada(wb_cl, "Silhouette_por_k",
                                  "Silhouette promedio por k",
                                  sil_df, anchos_col = "auto")
 
-ruta_cl <- file.path(DIR_RESULTS,
+ruta_cl <- file.path(DIR_EVALUACION,
                      paste0("control_324_clustering_", NOMBRE_BDD, ".xlsx"))
 saveWorkbook(wb_cl, ruta_cl, overwrite = TRUE)
 cat("  Clustering guardado:", ruta_cl, "\n")
@@ -273,10 +283,13 @@ cat(sprintf("  Con simbolo HGNC: %d de %d (%.1f%%)\n",
 # =============================================================================
 cat("\n--- [5] Enriquecimiento funcional (gprofiler2) ---\n")
 
-ORGANISMO      <- "hsapiens"
-FUENTES        <- c("GO:BP", "GO:MF", "GO:CC", "KEGG", "REAC")
-P_UMBRAL       <- 0.05
-MIN_GENES      <- 3
+# Mismos parámetros que el pipeline principal (PARAMS_ENRIQUECIMIENTO):
+# fuentes GO:BP/MF/CC, FDR < 0.05, intersección >= 3 y clústeres con >= 15 genes.
+PARAMS_CTRL    <- PARAMS_ENRIQUECIMIENTO
+ORGANISMO      <- PARAMS_CTRL$organismo
+FUENTES        <- PARAMS_CTRL$fuentes
+P_UMBRAL       <- PARAMS_CTRL$umbral_fdr
+MIN_GENES      <- PARAMS_CTRL$min_genes_cluster   # mínimo de genes para analizar un clúster
 
 clusters_unicos <- sort(unique(asig_df$Cluster))
 cat(sprintf("  Clusters a analizar: %d\n", length(clusters_unicos)))
@@ -285,6 +298,22 @@ cat(sprintf("  Clusters a analizar: %d\n", length(clusters_unicos)))
 dir_cache_ctrl <- file.path(DIR_CACHE, "enrichment_324")
 if (!dir.exists(dir_cache_ctrl))
   dir.create(dir_cache_ctrl, recursive = TRUE)
+
+VERSION_GPROFILER <- obtener_version_gprofiler(ORGANISMO)
+cat(sprintf("  g:Profiler version: %s\n", VERSION_GPROFILER))
+
+# Se calculan DOS fondos y se reportan ambos (hallazgo M7):
+#   - corpus : todos los genes del corpus con símbolo (el mismo fondo del
+#              pipeline principal). Es el resultado principal de este script.
+#   - control: solo los genes del grupo de control. Responde si, DENTRO de los
+#              árboles completos, un clúster concentra alguna función.
+universo_hgnc <- unique(na.omit(hgnc_df$HGNC_Symbol))
+universo_hgnc <- universo_hgnc[universo_hgnc != ""]
+
+universo_ctrl <- unique(na.omit(genes_ctrl$HGNC_Symbol))
+universo_ctrl <- universo_ctrl[universo_ctrl != ""]
+cat(sprintf("  Fondo corpus: %d genes | fondo control: %d genes\n",
+            length(universo_hgnc), length(universo_ctrl)))
 
 resultados_enrich <- list()
 resumen_enrich    <- data.frame()
@@ -295,51 +324,34 @@ for (cid in clusters_unicos) {
   ]
   simbolos_cid <- simbolos_cid[simbolos_cid != ""]
   
-  ruta_cache_cid <- file.path(dir_cache_ctrl,
-                              paste0("ctrl324_enrich_cluster_", cid, ".rds"))
-  
-  if (file.exists(ruta_cache_cid)) {
-    cat(sprintf("  Cluster %d: cargando desde cache.\n", cid))
-    res_cid <- readRDS(ruta_cache_cid)
+  if (length(simbolos_cid) < MIN_GENES) {
+    cat(sprintf("  Cluster %d: menos de %d genes. Saltando.\n", cid, MIN_GENES))
+    res_cid <- NULL
   } else {
-    cat(sprintf("  Cluster %d: %d genes HGNC -> gprofiler2...\n",
-                cid, length(simbolos_cid)))
-    if (length(simbolos_cid) < MIN_GENES) {
-      cat(sprintf("    Menos de %d genes. Saltando.\n", MIN_GENES))
+    # Función común de 00_funciones_globales.R: reintentos ante errores de la
+    # API, caché direccionado por contenido (hash de genes + fondo + parámetros
+    # + versión de g:Profiler) y validación de query_size. El caché ya no
+    # depende del número de cluster.
+    res_bruto <- enriquecer_con_cache(
+      genes      = simbolos_cid,
+      universo   = universo_hgnc,
+      dir_cache  = dir_cache_ctrl,
+      params     = PARAMS_CTRL,
+      version_gp = VERSION_GPROFILER,
+      evcodes    = FALSE,
+      etiqueta   = paste("control 324, cluster", cid)
+    )
+    cat(sprintf("  Cluster %d: %d genes HGNC, %d terminos (%s)\n",
+                cid, length(simbolos_cid), nrow(res_bruto), attr(res_bruto, "origen")))
+    if (nrow(res_bruto) == 0) {
       res_cid <- NULL
     } else {
-      universo_hgnc <- unique(na.omit(hgnc_df$HGNC_Symbol))
-      universo_hgnc <- universo_hgnc[universo_hgnc != ""]
-      
-      res_gost <- tryCatch(
-        gost(query             = simbolos_cid,
-             organism          = ORGANISMO,
-             sources           = FUENTES,
-             correction_method = "fdr",
-             user_threshold    = P_UMBRAL,
-             significant       = TRUE,
-             custom_bg         = universo_hgnc,
-             evcodes           = FALSE),
-        error = function(e) {
-          cat(sprintf("    ERROR: %s\n", e$message)); NULL
-        }
-      )
-      if (!is.null(res_gost) && !is.null(res_gost$result) &&
-          nrow(res_gost$result) > 0) {
-        res_cid <- res_gost$result
-        res_cid <- res_cid[res_cid$intersection_size >= MIN_GENES, ]
-        res_cid$Cluster <- cid
-        res_cid <- res_cid[order(res_cid$p_value), ]
-        cat(sprintf("    %d terminos significativos\n", nrow(res_cid)))
-      } else {
-        cat("    Sin terminos significativos.\n")
-        res_cid <- NULL
-      }
+      res_cid <- res_bruto
+      res_cid$Cluster <- cid
+      res_cid <- res_cid[order(res_cid$p_value), ]
     }
-    saveRDS(res_cid, ruta_cache_cid)
-    Sys.sleep(0.4)
   }
-  
+
   resultados_enrich[[as.character(cid)]] <- res_cid
   
   resumen_enrich <- rbind(resumen_enrich, data.frame(
@@ -348,7 +360,8 @@ for (cid in clusters_unicos) {
     N_Genes_HGNC   = length(simbolos_cid),
     N_Terminos_Sig = if (!is.null(res_cid)) nrow(res_cid) else 0L,
     N_GO_BP        = if (!is.null(res_cid)) sum(res_cid$source == "GO:BP") else 0L,
-    N_KEGG         = if (!is.null(res_cid)) sum(res_cid$source == "KEGG")  else 0L,
+    N_GO_MF        = if (!is.null(res_cid)) sum(res_cid$source == "GO:MF") else 0L,
+    N_GO_CC        = if (!is.null(res_cid)) sum(res_cid$source == "GO:CC") else 0L,
     Top_Termino    = if (!is.null(res_cid) && nrow(res_cid) > 0)
       res_cid$term_name[1] else "—",
     stringsAsFactors = FALSE
@@ -357,6 +370,54 @@ for (cid in clusters_unicos) {
 
 n_clusters_sig <- sum(resumen_enrich$N_Terminos_Sig > 0)
 n_terminos_tot <- sum(resumen_enrich$N_Terminos_Sig)
+n_clusters_analizados <- sum(resumen_enrich$N_Genes_HGNC >= MIN_GENES)
+
+# -----------------------------------------------------------------------------
+# Segundo fondo: solo los genes del grupo de control
+# -----------------------------------------------------------------------------
+cat("\n  Enriquecimiento con fondo = genes del control\n")
+resumen_fondo_ctrl  <- data.frame()
+terminos_fondo_ctrl <- list()
+
+for (cid in clusters_unicos) {
+  simbolos_cid <- genes_ctrl$HGNC_Symbol[
+    genes_ctrl$Cluster == cid & !is.na(genes_ctrl$HGNC_Symbol)
+  ]
+  simbolos_cid <- simbolos_cid[simbolos_cid != ""]
+
+  n_term_cid <- 0L
+  top_cid    <- "—"
+  if (length(simbolos_cid) >= MIN_GENES) {
+    res_fc <- enriquecer_con_cache(
+      genes      = simbolos_cid,
+      universo   = universo_ctrl,
+      dir_cache  = dir_cache_ctrl,
+      params     = PARAMS_CTRL,
+      version_gp = VERSION_GPROFILER,
+      evcodes    = FALSE,
+      etiqueta   = paste("control 324 (fondo control), cluster", cid)
+    )
+    n_term_cid <- nrow(res_fc)
+    if (n_term_cid > 0) {
+      res_fc$Cluster <- cid
+      res_fc <- res_fc[order(res_fc$p_value), ]
+      top_cid <- res_fc$term_name[1]
+      terminos_fondo_ctrl[[as.character(cid)]] <- res_fc
+    }
+    cat(sprintf("  Cluster %d: %d genes, %d terminos\n", cid, length(simbolos_cid), n_term_cid))
+  }
+
+  resumen_fondo_ctrl <- rbind(resumen_fondo_ctrl, data.frame(
+    Cluster        = cid,
+    N_Genes_HGNC   = length(simbolos_cid),
+    Analizado      = length(simbolos_cid) >= MIN_GENES,
+    N_Terminos_Sig = n_term_cid,
+    Top_Termino    = top_cid,
+    stringsAsFactors = FALSE
+  ))
+}
+n_terminos_fondo_ctrl <- sum(resumen_fondo_ctrl$N_Terminos_Sig)
+cat(sprintf("  Total terminos con fondo control: %d\n", n_terminos_fondo_ctrl))
 cat(sprintf("\n  Clusters con terminos GO significativos: %d de %d\n",
             n_clusters_sig, length(clusters_unicos)))
 cat(sprintf("  Total terminos significativos: %d\n", n_terminos_tot))
@@ -369,9 +430,9 @@ cat("\n--- [6] Generando grafico de burbujas ---\n")
 
 resultados_df <- do.call(rbind,
                          Filter(Negate(is.null), resultados_enrich))
-rownames(resultados_df) <- NULL
+if (!is.null(resultados_df)) rownames(resultados_df) <- NULL
 
-ruta_png <- file.path(DIR_RESULTS,
+ruta_png <- file.path(DIR_EVALUACION,
                       paste0("control_324_burbujas_", NOMBRE_BDD, ".png"))
 
 if (!is.null(resultados_df) && nrow(resultados_df) > 0) {
@@ -413,8 +474,8 @@ if (!is.null(resultados_df) && nrow(resultados_df) > 0) {
         x        = "Cluster",
         y        = NULL,
         caption  = paste0(
-          "FDR < 0.05 (gprofiler2) | Obs. 1.2: grupo de control libre de injerto\n",
-          "Resultado positivo confirma coherencia funcional independiente del injerto."
+          "FDR < 0.05 (gprofiler2) | Grupo de control: arboles completos, sin injerto\n",
+          "Mismo procedimiento y parametros que el pipeline principal; fondo = genes del corpus."
         )
       ) +
       theme_minimal(base_size = 11) +
@@ -469,7 +530,22 @@ if (!is.null(resultados_df) && nrow(resultados_df) > 0) {
   }
 }
 
-ruta_en <- file.path(DIR_RESULTS,
+# Resultados con el segundo fondo (genes del control)
+wb_en <- agregar_hoja_formateada(wb_en, "Fondo_control_resumen",
+                                 "Resumen con fondo = genes del grupo de control",
+                                 resumen_fondo_ctrl, anchos_col = "auto")
+if (length(terminos_fondo_ctrl) > 0) {
+  terminos_fc_df <- do.call(rbind, terminos_fondo_ctrl)
+  rownames(terminos_fc_df) <- NULL
+  cols_fc <- intersect(c("Cluster", "source", "term_id", "term_name", "p_value",
+                         "intersection_size", "term_size", "query_size"),
+                       colnames(terminos_fc_df))
+  wb_en <- agregar_hoja_formateada(wb_en, "Fondo_control_terminos",
+                                   "Terminos significativos con fondo = genes del control",
+                                   terminos_fc_df[, cols_fc], anchos_col = "auto")
+}
+
+ruta_en <- file.path(DIR_EVALUACION,
                      paste0("control_324_enrichment_", NOMBRE_BDD, ".xlsx"))
 saveWorkbook(wb_en, ruta_en, overwrite = TRUE)
 cat("  Excel guardado:", ruta_en, "\n")
@@ -497,7 +573,19 @@ resumen_csv <- data.frame(
   stringsAsFactors = FALSE
 )
 
-ruta_csv <- file.path(DIR_RESULTS,
+resumen_csv <- rbind(resumen_csv, data.frame(
+  Metrica = c("n_clusters_analizados_min_genes", "min_genes_cluster",
+              "n_terminos_total_sig_fondo_control",
+              "n_genes_fondo_corpus", "n_genes_fondo_control",
+              "version_gprofiler"),
+  Valor   = c(n_clusters_analizados, MIN_GENES,
+              n_terminos_fondo_ctrl,
+              length(universo_hgnc), length(universo_ctrl),
+              VERSION_GPROFILER),
+  stringsAsFactors = FALSE
+))
+
+ruta_csv <- file.path(DIR_EVALUACION,
                       paste0("control_324_resumen_", NOMBRE_BDD, ".csv"))
 write.csv(resumen_csv, ruta_csv, row.names = FALSE)
 cat("  CSV guardado:", ruta_csv, "\n")

@@ -144,7 +144,7 @@ aislados_con_cobertura <- cobertura_df[cobertura_df$Arbol %in% nodos_aislados, ]
 aislados_con_cobertura$Pct_Injerto <- round((190 - aislados_con_cobertura$Cobertura) / 190 * 100, 2)
 aislados_con_cobertura <- aislados_con_cobertura[order(aislados_con_cobertura$Cobertura), ]
 
-ruta_csv_out <- file.path(DIR_RESULTS, "nodos_aislados_cobertura.csv")
+ruta_csv_out <- file.path(DIR_EVALUACION, "nodos_aislados_cobertura.csv")
 write.csv(aislados_con_cobertura, ruta_csv_out, row.names = FALSE)
 cat(sprintf("  CSV guardado: %s\n", ruta_csv_out))
 
