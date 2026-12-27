@@ -19,6 +19,8 @@ Puedes ejecutar el pipeline de dos maneras:
 - Todos los paquetes de R requeridos deben estar instalados. Puedes verificar o instalar dependencias corriendo el script auxiliar:
   `Scripts/instalar_paquetes.R`
 
+- Para instalar las mismas versiones de paquetes usadas en este trabajo, abrir el proyecto en R y ejecutar renv::restore(). Requiere R 4.5.2.
+
 ### CONTROL DE EJECUCIÓN
 El script está diseñado de manera modular y se divide en dos fases: los **Pasos Base** (reducción dimensional y clustering general) y los **Pasos Downstream** (enriquecimiento funcional y validación).
 En la sección de configuración al inicio de `run_pipeline.R` puedes ajustar:
