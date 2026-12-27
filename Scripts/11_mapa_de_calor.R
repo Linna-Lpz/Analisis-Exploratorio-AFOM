@@ -24,8 +24,10 @@ TOP_N_TERMINOS  <- 25        # Máximo de términos a mostrar en el mapa
 # =============================================================================
 cat("=== CARGANDO DATOS DE ENRIQUECIMIENTO ===\n")
 
-ruta_excel <- file.path(DIR_RESULTS,
-                        paste0("enrichment_funcional_", NOMBRE_BDD, ".xlsx"))
+algoritmo  <- resolver_algoritmo()
+ruta_excel <- file.path(DIR_EVALUACION,
+                        paste0("enrichment_funcional_", gsub("-", "", tolower(algoritmo)),
+                               "_", NOMBRE_BDD, ".xlsx"))
 
 if (!file.exists(ruta_excel)) {
   stop("No se encontró el Excel de enriquecimiento: ", ruta_excel,
@@ -137,7 +139,7 @@ fontsize_fila <- if (nrow(matriz_numerica) > 80) 5 else
 fontsize_col  <- if (ncol(matriz_numerica) > 20) 8 else 10
 
 # Ruta de salida
-ruta_heatmap <- file.path(DIR_RESULTS,
+ruta_heatmap <- file.path(DIR_EVALUACION,
                           paste0("Mapa_Calor_Funcional_", NOMBRE_BDD, ".png"))
 
 # Dendrogramas calculados sobre matriz_numerica (sin NA)

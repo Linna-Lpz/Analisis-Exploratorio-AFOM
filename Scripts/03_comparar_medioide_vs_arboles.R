@@ -21,7 +21,7 @@ source(here::here("Scripts", "00_funciones_globales.R"))
 cat("=== CARGANDO MEDIOIDE ===\n")
 
 # -- Leer el ranking para obtener el nombre del medioide
-ranking <- read.xlsx(file.path(DIR_RESULTS, paste0("ranking_medioide_", NOMBRE_BDD, ".xlsx")), sheet = "Ranking_Medioide", startRow = 2)
+ranking <- read.xlsx(file.path(DIR_PREPROCESAMIENTO, paste0("ranking_medioide_", NOMBRE_BDD, ".xlsx")), sheet = "Ranking_Medioide", startRow = 2)
 nombre_medioide <- ranking$nombre_arbol[ranking$posicion == 1]
 cat("Árbol medioide identificado:", nombre_medioide, "\n")
 
@@ -38,40 +38,10 @@ cat("Tips en medioide:", length(tree1$tip.label), "\n")
 # =============================================================================
 # Función de unión por especie ancla
 # =============================================================================
-tiempo_funcion_ancla <- system.time({
-  unir_por_ancla <- function(tree1, tree2) {
-    
-    especies_comunes <- intersect(tree1$tip.label, tree2$tip.label)
-    
-    if (length(especies_comunes) < 2) {
-      return(list(arbol = NULL,
-                  n_comunes = length(especies_comunes),
-                  ancla = NA,
-                  error = "Menos de 2 especies comunes"))
-    }
-    
-    especie_ancla <- especies_comunes[1]
-    otras_comunes <- especies_comunes[especies_comunes != especie_ancla]
-    
-    tree1_preparado <- drop.tip(tree1, otras_comunes)
-    posicion_final  <- which(tree1_preparado$tip.label == especie_ancla)
-    
-    arbol_final <- tryCatch({
-      resultado <- bind.tree(tree1_preparado, tree2, where = posicion_final)
-      collapse.singles(resultado)
-    }, error = function(e) {
-      return(NULL)
-    })
-    
-    return(list(
-      arbol     = arbol_final,
-      n_comunes = length(especies_comunes),
-      ancla     = especie_ancla,
-      error     = ifelse(is.null(arbol_final), "Error en bind.tree", NA)
-    ))
-  }
-})
-
+# unir_por_ancla() está definida en 00_funciones_globales.R (definición única,
+# compartida con los scripts 13 y 16). Se conserva la variable de tiempo para
+# no alterar la tabla de tiempos de este script.
+tiempo_funcion_ancla <- system.time(invisible(NULL))
 
 # =============================================================================
 # Comparación medioide vs todos los árboles
@@ -136,8 +106,7 @@ tiempo_comparacion <- system.time({
 cat("\n=== RESUMEN ===\n")
 
 n_ok     <- sum(log_resultados$estado == "OK", na.rm = TRUE)
-n_error  <- sum(!is.na(log_resultados$error) & log_resultados$estado != "OK" &
-                  log_resultados$estado != "MEDIOIDE (referencia)")
+n_error  <- sum(!log_resultados$estado %in% c("OK", "MEDIOIDE (referencia)"))
 
 cat("Comparaciones exitosas :", n_ok, "\n")
 cat("Comparaciones con error:", n_error, "\n")
@@ -259,124 +228,13 @@ agregar_hoja_formateada(wb, "Tiempos_Ejecucion",
                         tiempos_df
 )
 
-ruta_comparaciones_output <- file.path(DIR_RESULTS, paste0("comparaciones_medioide_", NOMBRE_BDD, ".xlsx"))
+ruta_comparaciones_output <- file.path(DIR_PREPROCESAMIENTO, paste0("comparaciones_medioide_", NOMBRE_BDD, ".xlsx"))
 saveWorkbook(wb, ruta_comparaciones_output, overwrite = TRUE)
 
 cat("Log de comparaciones guardado en:", ruta_comparaciones_output, "\n")
 
 cat("\n=== COMPLETADA ===\n")
 
-
-# =============================================================================
-# Función auxiliar: obtener todos los nodos (tips + internos) de un clado
-# =============================================================================
-obtener_nodos_clado <- function(tree, nodo_raiz) {
-  edge  <- tree$edge
-  pila  <- nodo_raiz
-  nodos <- c()
-  while (length(pila) > 0) {
-    actual <- pila[1]
-    pila   <- pila[-1]
-    nodos  <- c(nodos, actual)
-    hijos  <- edge[edge[, 1] == actual, 2]
-    pila   <- c(pila, hijos)
-  }
-  nodos
-}
-
-# =============================================================================
-# Función auxiliar: vector de colores de rama para un árbol unido
-#   - azul   -> ramas que pertenecen al medioide (tree1)
-#   - naranja -> ramas que pertenecen al árbol injertado (tree2)
-# =============================================================================
-colorear_ramas_union <- function(arbol_union, tips_tree2,
-                                 color_medioide = "steelblue",
-                                 color_injertado = "darkorange") {
-  
-  tips_tree2_presentes <- intersect(tips_tree2, arbol_union$tip.label)
-  
-  if (length(tips_tree2_presentes) == 0) {
-    return(rep(color_medioide, nrow(arbol_union$edge)))
-  }
-  
-  if (length(tips_tree2_presentes) == 1) {
-    nodo_injertado <- which(arbol_union$tip.label == tips_tree2_presentes)
-  } else {
-    nodo_injertado <- getMRCA(arbol_union, tip = tips_tree2_presentes)
-  }
-  
-  nodos_injertados <- obtener_nodos_clado(arbol_union, nodo_injertado)
-  
-  ifelse(arbol_union$edge[, 2] %in% nodos_injertados,
-         color_injertado, color_medioide)
-}
-
-#_____________________________________ TEST ___________________________________________
-# ── Cambiar este valor para explorar distintos árboles ────────────
-ARBOL_A_VER <- "56139_NT_AL.rootree"   # índice numérico, o por nombre: "nombre_del_arbol"
-
-# ── Obtener los árboles ───────────────────────────────────────────
-tree2_viz <- arboles[[ARBOL_A_VER]]
-nombre_viz <- nombres_arboles[ARBOL_A_VER]
-
-resultado_viz <- unir_por_ancla(tree1, tree2_viz)
-
-# ── Visualización lado a lado ─────────────────────────────────────
-par(mfrow = c(1, 3), mar = c(1, 1, 3, 1))
-
-# Panel 1: medioide (tree1)
-plot(tree1,
-     type           = "fan",
-     show.tip.label = FALSE,
-     edge.color     = "steelblue",
-     edge.width     = 0.8,
-     main           = paste0("MEDIOIDE\n(", length(tree1$tip.label), " tips)"),
-     cex.main       = 0.9)
-
-# Panel 2: árbol a comparar (tree2)
-plot(tree2_viz,
-     type           = "fan",
-     show.tip.label = FALSE,
-     edge.color     = "darkorange",
-     edge.width     = 0.8,
-     main           = paste0(nombre_viz, "\n(", length(tree2_viz$tip.label), " tips)"),
-     cex.main       = 0.9)
-
-# Panel 3: árbol unido (coloreado por origen: medioide vs injertado)
-if (!is.null(resultado_viz$arbol)) {
-  
-  colores_ramas <- colorear_ramas_union(resultado_viz$arbol,
-                                        tips_tree2 = tree2_viz$tip.label,
-                                        color_medioide  = "steelblue",
-                                        color_injertado = "darkorange")
-  
-  plot(resultado_viz$arbol,
-       type           = "fan",
-       show.tip.label = FALSE,
-       edge.color     = colores_ramas,
-       edge.width     = 0.8,
-       main           = paste0("UNIÓN\n(", length(resultado_viz$arbol$tip.label), " tips)",
-                               "\nAncla: ", resultado_viz$ancla),
-       cex.main       = 0.9)
-  
-  legend("bottomright",
-         legend = c("Medioide", "Injertado"),
-         col    = c("steelblue", "darkorange"),
-         lwd    = 2, bty = "n", cex = 0.8)
-  
-} else {
-  plot.new()
-  text(0.5, 0.5, paste("ERROR:\n", resultado_viz$error), cex = 1.2, col = "red")
-}
-
-par(mfrow = c(1, 1))
-
-# ── Resumen en consola ────────────────────────────────────────────
-cat("=== ÁRBOL:", nombre_viz, "===\n")
-cat("Tips tree2  :", length(tree2_viz$tip.label), "\n")
-cat("Tips unión  :", ifelse(!is.null(resultado_viz$arbol),
-                            length(resultado_viz$arbol$tip.label), "ERROR"), "\n")
-cat("N° comunes  :", resultado_viz$n_comunes, "\n")
-cat("Especie ancla:", resultado_viz$ancla, "\n")
-
-cat("\n=== COMPLETADA 2 ===\n")
+# La visualización de un injerto de ejemplo (antes al final de este script,
+# con un árbol fijo que se ejecutaba en cada corrida) está ahora en
+# Scripts/visualizar_injerto.R y se ejecuta solo cuando se necesita.

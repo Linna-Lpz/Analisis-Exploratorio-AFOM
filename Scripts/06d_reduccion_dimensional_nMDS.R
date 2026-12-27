@@ -1,5 +1,5 @@
 # =============================================================================
-# 05b_reduccion_dimensional_nMDS.R
+# 06d_reduccion_dimensional_nMDS.R
 # nMDS (no métrico) sobre la matriz RF normalizada — con caché .rds
 # Salidas: coordenadas en Excel, gráfico ggplot2, Shepard plot, scree plot, caché .rds
 # =============================================================================
@@ -120,7 +120,7 @@ if (length(salida_consola) > 0) {
         plot.caption  = element_text(color = "gray60", size = 8)
       )
     
-    ruta_conv <- file.path(DIR_RESULTS, paste0("nmds_convergencia_", NOMBRE_BDD, ".png"))
+    ruta_conv <- file.path(DIR_MINERIA, paste0("nmds_convergencia_", NOMBRE_BDD, ".png"))
     ggsave(ruta_conv, plot = p_conv, width = 8, height = 5, dpi = 300)
     cat("Gráfico de convergencia guardado:", ruta_conv, "\n")
   }
@@ -162,7 +162,7 @@ print(head(coords_df, 5))
 # =============================================================================
 # LEER Y UNIR ETIQUETAS DE CLUSTERING (k óptimo + k=10, k=15)
 # =============================================================================
-resultado    <- unir_etiquetas_clustering(coords_df, DIR_RESULTS)
+resultado    <- unir_etiquetas_clustering(coords_df, DIR_MINERIA)
 coords_df    <- resultado$coords_df
 k_optimos    <- resultado$k_optimos
 k_extra      <- resultado$k_extra
@@ -173,12 +173,12 @@ k_extra      <- resultado$k_extra
 cols_cluster <- grep("^Cluster_", colnames(coords_df), value = TRUE)
 if (length(cols_cluster) == 0) {
   stop(
-    "[nMDS] No se encontraron asignaciones de clustering en Resultados/.\n",
+    "[nMDS] No se encontraron asignaciones de clustering en Resultados/Minería de datos/.\n",
     "Ejecuta primero los scripts de clustering antes de la visualización:\n",
     "  - clustering_kmeans.R\n",
     "  - clustering_pam.R\n",
     "  - clustering_clara.R\n",
-    "Los archivos esperados en Resultados/ son:\n",
+    "Los archivos esperados en Resultados/Minería de datos/ son:\n",
     "  kmeans_subdivision_iterativa.xlsx, pam_resultados.xlsx, clara_subdivision_iterativa.xlsx"
   )
 }
@@ -248,7 +248,7 @@ for (g in list(
   list(plot = p_cl, nombre = "nmds_clara")
 )) {
   if (!is.null(g$plot)) {
-    ruta_g <- file.path(DIR_RESULTS, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
+    ruta_g <- file.path(DIR_MINERIA, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
     ggsave(ruta_g, plot = g$plot, width = 8, height = 6, dpi = 300)
     cat("Gráfico guardado:", ruta_g, "\n")
   }
@@ -279,7 +279,7 @@ for (ke in k_extra) {
     list(plot = pe_cl, nombre = paste0("nmds_clara_K",  ke))
   )) {
     if (!is.null(g$plot)) {
-      ruta_g <- file.path(DIR_RESULTS, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
+      ruta_g <- file.path(DIR_MINERIA, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
       ggsave(ruta_g, plot = g$plot, width = 8, height = 6, dpi = 300)
       cat("Gráfico guardado:", ruta_g, "\n")
     }
@@ -321,7 +321,7 @@ p_shepard <- ggplot(shepard_data, aes(x = dist_original, y = dist_nmds)) +
     plot.caption  = element_text(color = "gray60", size = 8)
   )
 
-ruta_shepard <- file.path(DIR_RESULTS, paste0("nmds_shepard_", NOMBRE_BDD, ".png"))
+ruta_shepard <- file.path(DIR_MINERIA, paste0("nmds_shepard_", NOMBRE_BDD, ".png"))
 ggsave(ruta_shepard, plot = p_shepard, width = 8, height = 6, dpi = 300)
 cat("Shepard plot guardado:", ruta_shepard, "\n")
 
@@ -418,7 +418,7 @@ p_scree_nmds <- ggplot(scree_nmds_df, aes(x = k, y = stress)) +
     legend.position = "bottom"
   )
 
-ruta_scree_nmds <- file.path(DIR_RESULTS,
+ruta_scree_nmds <- file.path(DIR_MINERIA,
                              paste0("nmds_scree_dimensiones_", NOMBRE_BDD, ".png"))
 ggsave(ruta_scree_nmds, plot = p_scree_nmds, width = 9, height = 6, dpi = 300)
 cat("Scree plot nMDS guardado:", ruta_scree_nmds, "\n")
@@ -452,7 +452,7 @@ agregar_hoja_formateada(wb, "Diagnostico",
                         parametros_df,
                         anchos_col = c(30, 35))
 
-ruta_excel <- file.path(DIR_RESULTS, paste0("nmds_coordenadas_", NOMBRE_BDD, ".xlsx"))
+ruta_excel <- file.path(DIR_MINERIA, paste0("nmds_coordenadas_", NOMBRE_BDD, ".xlsx"))
 saveWorkbook(wb, ruta_excel, overwrite = TRUE)
 rm(wb)
 gc(verbose = FALSE)

@@ -71,6 +71,6 @@ wb <- agregar_hoja_formateada(wb           = wb,
                               datos        = tiempos_df,
                               anchos_col   = "auto")
 
-ruta_excel <- file.path(DIR_RESULTS, "tiempos_matriz_rf.xlsx")
+ruta_excel <- file.path(DIR_TRANSFORMACION, "tiempos_matriz_rf.xlsx")
 saveWorkbook(wb, ruta_excel, overwrite = TRUE)
 cat("Tiempos guardados en:", ruta_excel, "\n")

@@ -24,7 +24,7 @@ if (file.exists(ruta_cache_matriz)) {
 } else {
   cat("Caché RDS no encontrado. Leyendo desde CSV...\n")
   matriz_cuadrada <- as.matrix(
-    read.table(file.path(DIR_RESULTS, "matriz_rf_conjunto.csv"),
+    read.table(file.path(DIR_TRANSFORMACION, "matriz_rf_conjunto.csv"),
                sep = ";", header = TRUE, row.names = 1, check.names = FALSE)
   )
   saveRDS(matriz_cuadrada, ruta_cache_matriz)
@@ -83,7 +83,7 @@ coords_df <- data.frame(
 # =============================================================================
 # LEER Y UNIR ETIQUETAS DE CLUSTERING
 # =============================================================================
-resultado    <- unir_etiquetas_clustering(coords_df, DIR_RESULTS)
+resultado    <- unir_etiquetas_clustering(coords_df, DIR_MINERIA)
 coords_df    <- resultado$coords_df
 k_optimos    <- resultado$k_optimos
 k_extra      <- resultado$k_extra
@@ -138,13 +138,9 @@ graficar_clustering <- function(df, col_cluster, titulo, subtitulo = "") {
 
 # =============================================================================
 # DETECTAR ALGORITMO DOWNSTREAM (si fue definido por run_pipeline.R)
-# Si no existe, se generan todos los gráficos (modo standalone)
+# Si no existe (ejecución manual), se usa ALGORITMO_POR_DEFECTO
 # =============================================================================
-algoritmo <- if (exists("ALGORITMO_DOWNSTREAM", envir = globalenv())) {
-  get("ALGORITMO_DOWNSTREAM", envir = globalenv())
-} else {
-  "TODOS"
-}
+algoritmo <- resolver_algoritmo()
 cat(sprintf("Algoritmo downstream para gráficos UMAP: %s\n", algoritmo))
 
 # =============================================================================
@@ -189,7 +185,7 @@ if (algoritmo %in% c("TODOS", "PAM")) {
 
 for (g in graficos_individuales) {
   if (!is.null(g$plot)) {
-    ruta_g <- file.path(DIR_RESULTS, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
+    ruta_g <- file.path(DIR_MINERIA, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
     ggsave(ruta_g, plot = g$plot, width = 8, height = 6, dpi = 300)
     cat("Gráfico guardado:", ruta_g, "\n")
   }
@@ -238,7 +234,7 @@ if (algoritmo %in% c("TODOS", "MST-kNN") &&
       ncol = 5
     ))
   
-  ruta_iter <- file.path(DIR_RESULTS,
+  ruta_iter <- file.path(DIR_MINERIA,
                          paste0("umap_mstknn_iterativa_", NOMBRE_BDD, ".png"))
   ggsave(ruta_iter, plot = p_iter, width = 9, height = 7, dpi = 300)
   cat("Gráfico MST-KNN iterativa guardado:", ruta_iter, "\n")
@@ -246,6 +242,37 @@ if (algoritmo %in% c("TODOS", "MST-kNN") &&
 } else if (algoritmo %in% c("TODOS", "MST-kNN")) {
   cat("Columna 'Cluster_MSTKNN_Iter' no encontrada. Saltando gráfico iterativo MST-kNN.\n")
 }
+
+# =============================================================================
+# FIGURAS DESTACADAS — top 10 por tamaño y clústeres con enriquecimiento (GO / GO:BP)
+# Antes de 09_enriquecimiento.R se grafica el top 10 por tamaño (resto en gris).
+# Tras 09_enriquecimiento.R se generan además dos figuras: GO general y GO:BP.
+# =============================================================================
+destacados_go   <- obtener_clusters_destacados(DIR_EVALUACION, NOMBRE_BDD,
+                                               columna_conteo = "N_Terminos_Sig",
+                                               max_n = 10)
+destacados_gobp <- obtener_clusters_destacados(DIR_EVALUACION, NOMBRE_BDD,
+                                               columna_conteo = "N_GO_BP",
+                                               max_n = 10)
+
+generar_figuras_destacadas(
+  df                = coords_df,
+  col_x             = "UMAP_1",
+  col_y             = "UMAP_2",
+  lab_x             = "UMAP 1",
+  lab_y             = "UMAP 2",
+  nombre_proyeccion = "UMAP",
+  prefijo           = "umap",
+  dir_results       = DIR_MINERIA,
+  dir_evaluacion    = DIR_EVALUACION,
+  nombre_bdd        = NOMBRE_BDD,
+  destacados        = destacados_go,
+  destacados_gobp   = destacados_gobp,
+  top_n_tamano      = 10,
+  nota              = sprintf(paste0("UMAP sobre la matriz RF (n_neighbors = %d, min_dist = %.1f, semilla = %d). ",
+                                     "Distancias entre grupos y tamaños aparentes no son interpretables."),
+                              N_NEIGHBORS, MIN_DIST, SEED)
+)
 
 # --- K-Means Iterativa ---
 if (algoritmo %in% c("TODOS", "K-Means") &&
@@ -286,7 +313,7 @@ if (algoritmo %in% c("TODOS", "K-Means") &&
       ncol = 5
     ))
   
-  ruta_iter <- file.path(DIR_RESULTS,
+  ruta_iter <- file.path(DIR_MINERIA,
                          paste0("umap_kmeans_iterativa_", NOMBRE_BDD, ".png"))
   ggsave(ruta_iter, plot = p_iter, width = 9, height = 7, dpi = 300)
   cat("Gráfico K-Means iterativa guardado:", ruta_iter, "\n")
@@ -334,7 +361,7 @@ if (algoritmo %in% c("TODOS", "CLARA") &&
       ncol = 5
     ))
   
-  ruta_iter <- file.path(DIR_RESULTS,
+  ruta_iter <- file.path(DIR_MINERIA,
                          paste0("umap_clara_iterativa_", NOMBRE_BDD, ".png"))
   ggsave(ruta_iter, plot = p_iter, width = 9, height = 7, dpi = 300)
   cat("Gráfico CLARA iterativa guardado:", ruta_iter, "\n")
@@ -382,7 +409,7 @@ if (algoritmo %in% c("TODOS", "PAM") &&
       ncol = 5
     ))
   
-  ruta_iter <- file.path(DIR_RESULTS,
+  ruta_iter <- file.path(DIR_MINERIA,
                          paste0("umap_pam_iterativa_", NOMBRE_BDD, ".png"))
   ggsave(ruta_iter, plot = p_iter, width = 9, height = 7, dpi = 300)
   cat("Gráfico PAM iterativa guardado:", ruta_iter, "\n")
@@ -417,7 +444,7 @@ wb <- agregar_hoja_formateada(wb, "Hiperparametros_UMAP",
                               hiperparametros_df,
                               anchos_col = c(25, 20))
 
-ruta_excel <- file.path(DIR_RESULTS, paste0("umap_clustering_completo_", NOMBRE_BDD, ".xlsx"))
+ruta_excel <- file.path(DIR_MINERIA, paste0("umap_clustering_completo_", NOMBRE_BDD, ".xlsx"))
 saveWorkbook(wb, ruta_excel, overwrite = TRUE)
 
 cat("Excel guardado:", ruta_excel, "\n")

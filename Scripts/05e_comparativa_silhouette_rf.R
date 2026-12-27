@@ -1,5 +1,5 @@
 # =============================================================================
-# 06e_comparativa_silhouette_rf.R
+# 05e_comparativa_silhouette_rf.R
 # PROPÓSITO: Recalcular Silhouette de los cuatro algoritmos de clustering
 #            sobre la MISMA disimilitud RF, para hacer la comparación
 #            de la Tabla 3.2 metodológicamente válida.
@@ -45,7 +45,7 @@ cat(sprintf("Matriz cargada: %d x %d\n", n, n))
 cat("\nLeyendo asignaciones K-Means...\n")
 ruta_kmeans_asig <- file.path(DIR_CACHE, "kmeans_asignaciones.rds")
 if (!file.exists(ruta_kmeans_asig)) {
-  stop("No se encontró kmeans_asignaciones.rds. Ejecuta primero 06a_clustering_kmeans.R")
+  stop("No se encontró kmeans_asignaciones.rds. Ejecuta primero 05a_clustering_kmeans.R")
 }
 kmeans_asig_df <- readRDS(ruta_kmeans_asig)
 # Asegurarse de que el orden de filas coincida con la matriz
@@ -56,9 +56,9 @@ cat(sprintf("  K-Means: k=%d, n=%d\n", k_kmeans, sum(!is.na(asig_kmeans))))
 
 # ---- 2b. PAM (desde Excel de resultados) ------------------------------------
 cat("Leyendo asignaciones PAM...\n")
-ruta_pam_xlsx <- file.path(DIR_RESULTS, "pam_resultados.xlsx")
+ruta_pam_xlsx <- file.path(DIR_MINERIA, "pam_resultados.xlsx")
 if (!file.exists(ruta_pam_xlsx)) {
-  stop("No se encontró pam_resultados.xlsx. Ejecuta primero 06b_clustering_pam.R")
+  stop("No se encontró pam_resultados.xlsx. Ejecuta primero 05b_clustering_pam.R")
 }
 pam_asig_df <- read.xlsx(ruta_pam_xlsx, sheet = "Asignaciones_K_Optimo", startRow = 2)
 pam_asig_df <- pam_asig_df[match(rownames(matriz_cuadrada), pam_asig_df$Arbol), ]
@@ -68,9 +68,9 @@ cat(sprintf("  PAM: k=%d, n=%d\n", k_pam, sum(!is.na(asig_pam))))
 
 # ---- 2c. CLARA (desde Excel de resultados) ----------------------------------
 cat("Leyendo asignaciones CLARA...\n")
-ruta_clara_xlsx <- file.path(DIR_RESULTS, "clara_resultados.xlsx")
+ruta_clara_xlsx <- file.path(DIR_MINERIA, "clara_resultados.xlsx")
 if (!file.exists(ruta_clara_xlsx)) {
-  stop("No se encontró clara_resultados.xlsx. Ejecuta primero 06c_clustering_clara.R")
+  stop("No se encontró clara_resultados.xlsx. Ejecuta primero 05c_clustering_clara.R")
 }
 clara_asig_df <- read.xlsx(ruta_clara_xlsx, sheet = "Asignaciones_K_Optimo", startRow = 2)
 clara_asig_df <- clara_asig_df[match(rownames(matriz_cuadrada), clara_asig_df$Arbol), ]
@@ -80,9 +80,9 @@ cat(sprintf("  CLARA: k=%d, n=%d\n", k_clara, sum(!is.na(asig_clara))))
 
 # ---- 2d. MST-kNN (desde Excel de resultados) --------------------------------
 cat("Leyendo asignaciones MST-kNN...\n")
-ruta_mst_xlsx <- file.path(DIR_RESULTS, "mstknn_resultados.xlsx")
+ruta_mst_xlsx <- file.path(DIR_MINERIA, "mstknn_resultados.xlsx")
 if (!file.exists(ruta_mst_xlsx)) {
-  stop("No se encontró mstknn_resultados.xlsx. Ejecuta primero 06d_clustering_mstknn.R")
+  stop("No se encontró mstknn_resultados.xlsx. Ejecuta primero 05d_clustering_mstknn.R")
 }
 mst_asig_df <- read.xlsx(ruta_mst_xlsx, sheet = "Asignaciones", startRow = 2)
 
@@ -227,8 +227,8 @@ wb <- agregar_hoja_formateada(
   anchos_col   = "auto"
 )
 
-ruta_excel <- file.path(DIR_RESULTS, "comparativa_silhouette_rf.xlsx")
+ruta_excel <- file.path(DIR_MINERIA, "comparativa_silhouette_rf.xlsx")
 saveWorkbook(wb, ruta_excel, overwrite = TRUE)
 cat(sprintf("Reporte Excel guardado en: %s\n", ruta_excel))
 
-cat("\n=== FIN: 06e_comparativa_silhouette_rf.R ===\n")
+cat("\n=== FIN: 05e_comparativa_silhouette_rf.R ===\n")

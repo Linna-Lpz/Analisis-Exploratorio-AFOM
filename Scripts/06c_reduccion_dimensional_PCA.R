@@ -1,5 +1,5 @@
 # =============================================================================
-# 05d_reduccion_dimensional_PCA.R
+# 06c_reduccion_dimensional_PCA.R
 # PCA sobre la matriz RF normalizada — con caché .rds
 # Salidas: coordenadas en Excel, gráfico ggplot2, scree plot, caché .rds
 # =============================================================================
@@ -103,6 +103,60 @@ coords_df <- data.frame(
   stringsAsFactors = FALSE
 )
 
+# =============================================================================
+# VERIFICACIÓN — ¿PC1 representa la excentricidad de cada árbol?
+# Cada fila de la matriz RF es el "perfil de distancias" de un árbol al resto.
+# Si PC1 resume cuán lejos está cada árbol del conjunto, su score debe
+# correlacionar fuertemente con la distancia RF media de cada árbol.
+# (El signo de PC1 es arbitrario en PCA: se interpreta el valor absoluto.)
+# =============================================================================
+cat("\n=== VERIFICACIÓN PC1 vs. DISTANCIA RF MEDIA (EXCENTRICIDAD) ===\n")
+
+excentricidad_df <- data.frame(
+  Arbol              = rownames(matriz_cuadrada),
+  PC1                = pca_resultado$x[, 1],
+  Distancia_media_RF = rowSums(matriz_cuadrada) / (ncol(matriz_cuadrada) - 1),  # excluye la diagonal
+  stringsAsFactors   = FALSE
+)
+
+cor_exc_pearson  <- cor(excentricidad_df$PC1, excentricidad_df$Distancia_media_RF,
+                        method = "pearson")
+cor_exc_spearman <- cor(excentricidad_df$PC1, excentricidad_df$Distancia_media_RF,
+                        method = "spearman")
+
+cat(sprintf("Pearson  r   = %.4f  (|r| = %.4f, r^2 = %.4f)\n",
+            cor_exc_pearson, abs(cor_exc_pearson), cor_exc_pearson^2))
+cat(sprintf("Spearman rho = %.4f\n", cor_exc_spearman))
+cat(ifelse(abs(cor_exc_pearson) >= 0.9,
+           "=> PC1 resume la excentricidad: separa árboles cercanos al consenso de los más divergentes.\n",
+           "=> PC1 no se reduce a la excentricidad; revisar qué otra señal captura.\n"))
+
+p_exc <- ggplot(excentricidad_df, aes(x = Distancia_media_RF, y = PC1)) +
+  geom_point(alpha = 0.25, size = 0.6, color = "#16857A") +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
+              color = "#D62728", linewidth = 0.8) +
+  labs(
+    title    = "PC1 frente a la distancia RF media de cada árbol",
+    subtitle = sprintf("Pearson r = %s  |  Spearman \u03c1 = %s  |  n = %d árboles",
+                       format(round(cor_exc_pearson, 4), decimal.mark = ","),
+                       format(round(cor_exc_spearman, 4), decimal.mark = ","),
+                       nrow(excentricidad_df)),
+    x        = "Distancia RF normalizada media al resto del bosque",
+    y        = paste0("Score PC1 (", var_pc1, "%)"),
+    caption  = "Distancia media alta = árbol excéntrico (lejos del consenso); baja = árbol cercano al consenso."
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(plot.title    = element_text(face = "bold"),
+        plot.subtitle = element_text(color = "gray40", size = 10),
+        plot.caption  = element_text(color = "gray50", size = 9))
+
+ruta_exc <- file.path(DIR_MINERIA, paste0("pca_PC1_vs_excentricidad_", NOMBRE_BDD, ".png"))
+ggsave(ruta_exc, plot = p_exc, width = 9, height = 6.5, dpi = 300, bg = "white")
+write.csv2(excentricidad_df,
+           file.path(DIR_MINERIA, paste0("pca_PC1_vs_excentricidad_", NOMBRE_BDD, ".csv")),
+           row.names = FALSE)
+cat("Gráfico guardado:", ruta_exc, "\n")
+
 # --- Liberar matriz y resultado PCA de memoria ---
 rm(matriz_cuadrada, pca_resultado, coords_matrix)
 gc(verbose = FALSE)
@@ -113,7 +167,7 @@ print(head(coords_df[, 1:3], 5))
 # =============================================================================
 # LEER Y UNIR ETIQUETAS DE CLUSTERING
 # =============================================================================
-resultado  <- unir_etiquetas_clustering(coords_df, DIR_RESULTS)
+resultado  <- unir_etiquetas_clustering(coords_df, DIR_MINERIA)
 coords_df  <- resultado$coords_df
 k_optimos  <- resultado$k_optimos
 k_extra    <- resultado$k_extra
@@ -124,12 +178,12 @@ k_extra    <- resultado$k_extra
 cols_cluster <- grep("^Cluster_", colnames(coords_df), value = TRUE)
 if (length(cols_cluster) == 0) {
   stop(
-    "[PCA] No se encontraron asignaciones de clustering en Resultados/.\n",
+    "[PCA] No se encontraron asignaciones de clustering en Resultados/Minería de datos/.\n",
     "Ejecuta primero los scripts de clustering antes de la visualización:\n",
     "  - clustering_kmeans.R\n",
     "  - clustering_pam.R\n",
     "  - clustering_clara.R\n",
-    "Los archivos esperados en Resultados/ son:\n",
+    "Los archivos esperados en Resultados/Minería de datos/ son:\n",
     "  kmeans_subdivision_iterativa.xlsx, pam_resultados.xlsx, clara_subdivision_iterativa.xlsx"
   )
 }
@@ -142,13 +196,9 @@ k_cl  <- ifelse(is.na(k_optimos["CLARA"]),  "?", k_optimos["CLARA"])
 
 # =============================================================================
 # DETECTAR ALGORITMO DOWNSTREAM (si fue definido por run_pipeline.R)
-# Si no existe, se generan todos los gráficos (modo standalone)
+# Si no existe (ejecución manual), se usa ALGORITMO_POR_DEFECTO
 # =============================================================================
-algoritmo <- if (exists("ALGORITMO_DOWNSTREAM", envir = globalenv())) {
-  get("ALGORITMO_DOWNSTREAM", envir = globalenv())
-} else {
-  "TODOS"
-}
+algoritmo <- resolver_algoritmo()
 cat(sprintf("Algoritmo downstream para gráficos PCA: %s\n", algoritmo))
 
 # =============================================================================
@@ -224,7 +274,7 @@ cat("\n=== GUARDANDO GRÁFICOS INDIVIDUALES (K ÓPTIMO) ===\n")
 if (length(graficos_individuales) > 0) {
   for (g in graficos_individuales) {
     if (!is.null(g$plot)) {
-      ruta_g <- file.path(DIR_RESULTS, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
+      ruta_g <- file.path(DIR_MINERIA, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
       ggsave(ruta_g, plot = g$plot, width = 8, height = 6, dpi = 300)
       cat("Gráfico guardado:", ruta_g, "\n")
     }
@@ -269,7 +319,7 @@ for (ke in k_extra) {
   
   for (g in plots_extra) {
     if (!is.null(g$plot)) {
-      ruta_g <- file.path(DIR_RESULTS, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
+      ruta_g <- file.path(DIR_MINERIA, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
       ggsave(ruta_g, plot = g$plot, width = 8, height = 6, dpi = 300)
       cat("Gráfico guardado:", ruta_g, "\n")
     }
@@ -333,7 +383,7 @@ p_scree <- ggplot(scree_df, aes(x = componente)) +
     axis.text.x   = element_text(angle = 45, hjust = 1, size = 8)
   )
 
-ruta_scree <- file.path(DIR_RESULTS, paste0("pca_scree_", NOMBRE_BDD, ".png"))
+ruta_scree <- file.path(DIR_MINERIA, paste0("pca_scree_", NOMBRE_BDD, ".png"))
 ggsave(ruta_scree, plot = p_scree, width = 10, height = 6, dpi = 300)
 cat("Scree plot guardado:", ruta_scree, "\n")
 
@@ -343,9 +393,9 @@ cat("Scree plot guardado:", ruta_scree, "\n")
 
 # --- K-Means Iterativa ---
 if (algoritmo %in% c("TODOS", "K-Means") &&
-    "Cluster_Kmeans_Iter" %in% colnames(coords_df)) {
+    "Cluster_KMeans_Iter" %in% colnames(coords_df)) {
   
-  n_iter <- length(unique(na.omit(coords_df$Cluster_Kmeans_Iter)))
+  n_iter <- length(unique(na.omit(coords_df$Cluster_KMeans_Iter)))
   cat(sprintf("\n=== GENERANDO GRÁFICO KMEANS ITERATIVA (k=%d) ===\n", n_iter))
   
   paleta_iter <- if (n_iter <= 20) {
@@ -358,7 +408,7 @@ if (algoritmo %in% c("TODOS", "K-Means") &&
   }
   
   p_iter <- ggplot(coords_df,
-                   aes(x = PC1, y = PC2, color = Cluster_Kmeans_Iter)) +
+                   aes(x = PC1, y = PC2, color = Cluster_KMeans_Iter)) +
     geom_point(alpha = 0.6, size = 1.2) +
     scale_color_manual(values = paleta_iter,
                        name   = "Cluster",
@@ -381,13 +431,13 @@ if (algoritmo %in% c("TODOS", "K-Means") &&
       ncol = 5
     ))
   
-  ruta_iter <- file.path(DIR_RESULTS,
+  ruta_iter <- file.path(DIR_MINERIA,
                          paste0("pca_kmeans_iterativa_", NOMBRE_BDD, ".png"))
   ggsave(ruta_iter, plot = p_iter, width = 9, height = 7, dpi = 300)
   cat("Gráfico KMEANS iterativa guardado:", ruta_iter, "\n")
   
 } else if (algoritmo %in% c("TODOS", "K-Means")) {
-  cat("Columna 'Cluster_Kmeans_Iter' no encontrada. Saltando gráfico iterativo K-Means.\n")
+  cat("Columna 'Cluster_KMeans_Iter' no encontrada. Saltando gráfico iterativo K-Means.\n")
 }
 
 # --- CLARA Iterativa ---
@@ -430,7 +480,7 @@ if (algoritmo %in% c("TODOS", "CLARA") &&
       ncol = 5
     ))
   
-  ruta_iter <- file.path(DIR_RESULTS,
+  ruta_iter <- file.path(DIR_MINERIA,
                          paste0("pca_clara_iterativa_", NOMBRE_BDD, ".png"))
   ggsave(ruta_iter, plot = p_iter, width = 9, height = 7, dpi = 300)
   cat("Gráfico CLARA iterativa guardado:", ruta_iter, "\n")
@@ -479,7 +529,7 @@ if (algoritmo %in% c("TODOS", "PAM") &&
       ncol = 5
     ))
   
-  ruta_iter <- file.path(DIR_RESULTS,
+  ruta_iter <- file.path(DIR_MINERIA,
                          paste0("pca_pam_iterativa_", NOMBRE_BDD, ".png"))
   ggsave(ruta_iter, plot = p_iter, width = 9, height = 7, dpi = 300)
   cat("Gráfico PAM iterativa guardado:", ruta_iter, "\n")
@@ -528,7 +578,7 @@ if (algoritmo %in% c("TODOS", "MST-kNN") &&
       ncol = 5
     ))
   
-  ruta_iter <- file.path(DIR_RESULTS,
+  ruta_iter <- file.path(DIR_MINERIA,
                          paste0("pca_mstknn_iterativa_", NOMBRE_BDD, ".png"))
   ggsave(ruta_iter, plot = p_iter, width = 9, height = 7, dpi = 300)
   cat("Gráfico MST-KNN iterativa guardado:", ruta_iter, "\n")
@@ -536,6 +586,37 @@ if (algoritmo %in% c("TODOS", "MST-kNN") &&
 } else if (algoritmo %in% c("TODOS", "MST-kNN")) {
   cat("Columna 'Cluster_MSTKNN_Iter' no encontrada. Saltando gráfico iterativo MST-kNN.\n")
 }
+
+# =============================================================================
+# FIGURAS DESTACADAS — top 10 por tamaño y clústeres con enriquecimiento (GO / GO:BP)
+# Antes de 09_enriquecimiento.R se grafica el top 10 por tamaño (resto en gris).
+# Tras 09_enriquecimiento.R se generan además dos figuras: GO general y GO:BP.
+# =============================================================================
+destacados_go   <- obtener_clusters_destacados(DIR_EVALUACION, NOMBRE_BDD,
+                                               columna_conteo = "N_Terminos_Sig",
+                                               max_n = 10)
+destacados_gobp <- obtener_clusters_destacados(DIR_EVALUACION, NOMBRE_BDD,
+                                               columna_conteo = "N_GO_BP",
+                                               max_n = 10)
+
+generar_figuras_destacadas(
+  df                = coords_df,
+  col_x             = "PC1",
+  col_y             = "PC2",
+  lab_x             = paste0("PC1 (", var_pc1, "%)"),
+  lab_y             = paste0("PC2 (", var_pc2, "%)"),
+  nombre_proyeccion = "PCA",
+  prefijo           = "pca",
+  dir_results       = DIR_MINERIA,
+  dir_evaluacion    = DIR_EVALUACION,
+  nombre_bdd        = NOMBRE_BDD,
+  destacados        = destacados_go,
+  destacados_gobp   = destacados_gobp,
+  top_n_tamano      = 10,
+  nota              = sprintf(paste0("PCA sobre la matriz RF (PC1 + PC2 = %s%% de la varianza). ",
+                                     "Proyección lineal y global: no separa estructuras locales."),
+                              format(var_total_2d, decimal.mark = ","))
+)
 
 # =============================================================================
 # EXPORTAR COORDENADAS Y DIAGNÓSTICO A EXCEL
@@ -589,7 +670,7 @@ agregar_hoja_formateada(wb, "Diagnostico",
                         parametros_df,
                         anchos_col = c(30, 25))
 
-ruta_excel <- file.path(DIR_RESULTS, paste0("pca_coordenadas_", NOMBRE_BDD, ".xlsx"))
+ruta_excel <- file.path(DIR_MINERIA, paste0("pca_coordenadas_", NOMBRE_BDD, ".xlsx"))
 saveWorkbook(wb, ruta_excel, overwrite = TRUE)
 rm(wb)
 gc(verbose = FALSE)

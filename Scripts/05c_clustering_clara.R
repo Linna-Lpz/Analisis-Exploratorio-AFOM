@@ -221,8 +221,8 @@ for (ke in k_extra) {
 # TABLA COMPARATIVA K-MEANS vs PAM vs CLARA
 # =============================================================================
 # Leer resultados previos si existen
-ruta_kmeans <- file.path(DIR_RESULTS, "kmeans_calidad_clusters.csv")
-ruta_pam    <- file.path(DIR_RESULTS, "pam_calidad_clusters.csv")
+ruta_kmeans <- file.path(DIR_MINERIA, "kmeans_calidad_clusters.csv")
+ruta_pam    <- file.path(DIR_MINERIA, "pam_calidad_clusters.csv")
 
 comparativa_disponible <- file.exists(ruta_kmeans) && file.exists(ruta_pam)
 
@@ -336,7 +336,7 @@ if (comparativa_disponible) {
                                 anchos_col   = "auto")
 }
 
-ruta_excel <- file.path(DIR_RESULTS, "clara_resultados.xlsx")
+ruta_excel <- file.path(DIR_MINERIA, "clara_resultados.xlsx")
 saveWorkbook(wb, ruta_excel, overwrite = TRUE)
 
 cat("Resultados completos guardados en:", ruta_excel, "\n")

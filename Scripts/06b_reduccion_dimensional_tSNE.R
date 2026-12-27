@@ -1,5 +1,5 @@
 # =============================================================================
-# 05c_reduccion_dimensional_tSNE.R
+# 06b_reduccion_dimensional_tSNE.R
 # t-SNE sobre la matriz RF normalizada — con caché .rds
 # Salidas: coordenadas en Excel, gráfico ggplot2, scree plot perplexity, caché .rds
 # =============================================================================
@@ -117,7 +117,7 @@ print(head(coords_df, 5))
 # =============================================================================
 # LEER Y UNIR ETIQUETAS DE CLUSTERING (k óptimo + k=10, k=15)
 # =============================================================================
-resultado    <- unir_etiquetas_clustering(coords_df, DIR_RESULTS)
+resultado    <- unir_etiquetas_clustering(coords_df, DIR_MINERIA)
 coords_df    <- resultado$coords_df
 k_optimos    <- resultado$k_optimos
 k_extra      <- resultado$k_extra
@@ -128,12 +128,12 @@ k_extra      <- resultado$k_extra
 cols_cluster <- grep("^Cluster_", colnames(coords_df), value = TRUE)
 if (length(cols_cluster) == 0) {
   stop(
-    "[t-SNE] No se encontraron asignaciones de clustering en Resultados/.\n",
+    "[t-SNE] No se encontraron asignaciones de clustering en Resultados/Minería de datos/.\n",
     "Ejecuta primero los scripts de clustering antes de la visualización:\n",
     "  - clustering_kmeans.R\n",
     "  - clustering_pam.R\n",
     "  - clustering_clara.R\n",
-    "Los archivos esperados en Resultados/ son:\n",
+    "Los archivos esperados en Resultados/Minería de datos/ son:\n",
     "  kmeans_subdivision_iterativa.xlsx, pam_resultados.xlsx, clara_subdivision_iterativa.xlsx"
   )
 }
@@ -182,13 +182,9 @@ graficar_clustering_tsne <- function(df, col_cluster, titulo, subtitulo = "") {
 
 # =============================================================================
 # DETECTAR ALGORITMO DOWNSTREAM (si fue definido por run_pipeline.R)
-# Si no existe, se generan todos los gráficos (modo standalone)
+# Si no existe (ejecución manual), se usa ALGORITMO_POR_DEFECTO
 # =============================================================================
-algoritmo <- if (exists("ALGORITMO_DOWNSTREAM", envir = globalenv())) {
-  get("ALGORITMO_DOWNSTREAM", envir = globalenv())
-} else {
-  "TODOS"
-}
+algoritmo <- resolver_algoritmo()
 cat(sprintf("Algoritmo downstream para gráficos tSNE: %s\n", algoritmo))
 
 # =============================================================================
@@ -226,7 +222,7 @@ cat("\n=== GUARDANDO GRÁFICOS INDIVIDUALES (K ÓPTIMO) ===\n")
 
 for (g in graficos_individuales) {
   if (!is.null(g$plot)) {
-    ruta_g <- file.path(DIR_RESULTS, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
+    ruta_g <- file.path(DIR_MINERIA, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
     ggsave(ruta_g, plot = g$plot, width = 8, height = 6, dpi = 300)
     cat("Gráfico guardado:", ruta_g, "\n")
   }
@@ -268,7 +264,7 @@ for (ke in k_extra) {
   
   for (g in plots_extra) {
     if (!is.null(g$plot)) {
-      ruta_g <- file.path(DIR_RESULTS, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
+      ruta_g <- file.path(DIR_MINERIA, paste0(g$nombre, "_", NOMBRE_BDD, ".png"))
       ggsave(ruta_g, plot = g$plot, width = 8, height = 6, dpi = 300)
       cat("Gráfico guardado:", ruta_g, "\n")
     }
@@ -305,7 +301,7 @@ p_conv <- ggplot(convergencia_df, aes(x = iteracion, y = costo_KL)) +
     plot.caption  = element_text(color = "gray60", size = 8)
   )
 
-ruta_conv <- file.path(DIR_RESULTS, paste0("tsne_convergencia_", NOMBRE_BDD, ".png"))
+ruta_conv <- file.path(DIR_MINERIA, paste0("tsne_convergencia_", NOMBRE_BDD, ".png"))
 ggsave(ruta_conv, plot = p_conv, width = 8, height = 5, dpi = 300)
 cat("Gráfico de convergencia guardado:", ruta_conv, "\n")
 
@@ -315,6 +311,16 @@ cat("Gráfico de convergencia guardado:", ruta_conv, "\n")
 # (medida como costo KL final) al cambiar la perplexity.
 # Un costo KL bajo = mejor preservación de la estructura local.
 # =============================================================================
+# El barrido repite t-SNE completo para cada perplexity (lento con 15.868 árboles).
+# Si el gráfico ya existe se omite; poner TRUE para recalcularlo.
+RECALCULAR_SCREE_TSNE <- FALSE
+ruta_scree_tsne_existente <- file.path(DIR_MINERIA,
+                                       paste0("tsne_scree_perplexity_", NOMBRE_BDD, ".png"))
+if (file.exists(ruta_scree_tsne_existente) && !RECALCULAR_SCREE_TSNE) {
+  cat("\nScree plot t-SNE ya existe; se omite el barrido de perplexity",
+      "(RECALCULAR_SCREE_TSNE = TRUE para repetirlo).\n")
+} else {
+
 cat("\n=== GENERANDO SCREE PLOT t-SNE (perplexity vs. costo KL) ===\n")
 
 # Recargar la matriz RF (fue liberada antes)
@@ -407,11 +413,12 @@ if (length(perp_seq) == 0) {
       legend.position = "bottom"
     )
   
-  ruta_scree_tsne <- file.path(DIR_RESULTS,
+  ruta_scree_tsne <- file.path(DIR_MINERIA,
                                paste0("tsne_scree_perplexity_", NOMBRE_BDD, ".png"))
   ggsave(ruta_scree_tsne, plot = p_scree_tsne, width = 10, height = 6, dpi = 300)
   cat("Scree plot t-SNE guardado:", ruta_scree_tsne, "\n")
 }
+} # fin del bloque RECALCULAR_SCREE_TSNE
 
 # =============================================================================
 # GRÁFICO tSNE — SUBDIVISIÓN ITERATIVA (solo del algoritmo elegido)
@@ -456,7 +463,7 @@ if (algoritmo %in% c("TODOS", "MST-kNN") &&
       ncol = 5
     ))
   
-  ruta_iter <- file.path(DIR_RESULTS,
+  ruta_iter <- file.path(DIR_MINERIA,
                          paste0("tsne_mstknn_iterativa_", NOMBRE_BDD, ".png"))
   ggsave(ruta_iter, plot = p_iter, width = 9, height = 7, dpi = 300)
   cat("Gráfico MST-KNN iterativa guardado:", ruta_iter, "\n")
@@ -464,6 +471,37 @@ if (algoritmo %in% c("TODOS", "MST-kNN") &&
 } else if (algoritmo %in% c("TODOS", "MST-kNN")) {
   cat("Columna 'Cluster_MSTKNN_Iter' no encontrada. Saltando gráfico iterativo MST-kNN.\n")
 }
+
+# =============================================================================
+# FIGURAS DESTACADAS — top 10 por tamaño y clústeres con enriquecimiento (GO / GO:BP)
+# Antes de 09_enriquecimiento.R se grafica el top 10 por tamaño (resto en gris).
+# Tras 09_enriquecimiento.R se generan además dos figuras: GO general y GO:BP.
+# =============================================================================
+destacados_go   <- obtener_clusters_destacados(DIR_EVALUACION, NOMBRE_BDD,
+                                               columna_conteo = "N_Terminos_Sig",
+                                               max_n = 10)
+destacados_gobp <- obtener_clusters_destacados(DIR_EVALUACION, NOMBRE_BDD,
+                                               columna_conteo = "N_GO_BP",
+                                               max_n = 10)
+
+generar_figuras_destacadas(
+  df                = coords_df,
+  col_x             = "tSNE_1",
+  col_y             = "tSNE_2",
+  lab_x             = "t-SNE 1",
+  lab_y             = "t-SNE 2",
+  nombre_proyeccion = "t-SNE",
+  prefijo           = "tsne",
+  dir_results       = DIR_MINERIA,
+  dir_evaluacion    = DIR_EVALUACION,
+  nombre_bdd        = NOMBRE_BDD,
+  destacados        = destacados_go,
+  destacados_gobp   = destacados_gobp,
+  top_n_tamano      = 10,
+  nota              = sprintf(paste0("t-SNE sobre la matriz RF (perplexity = %d, theta = %.1f, KL final = %s). ",
+                                     "Distancias entre islas y tamaños aparentes no son interpretables."),
+                              PERPLEXITY, THETA, format(costo_final, decimal.mark = ","))
+)
 
 # --- K-Means Iterativa ---
 if (algoritmo %in% c("TODOS", "K-Means") &&
@@ -504,7 +542,7 @@ if (algoritmo %in% c("TODOS", "K-Means") &&
       ncol = 5
     ))
   
-  ruta_iter <- file.path(DIR_RESULTS,
+  ruta_iter <- file.path(DIR_MINERIA,
                          paste0("tsne_kmeans_iterativa_", NOMBRE_BDD, ".png"))
   ggsave(ruta_iter, plot = p_iter, width = 9, height = 7, dpi = 300)
   cat("Gráfico K-Means iterativa guardado:", ruta_iter, "\n")
@@ -552,7 +590,7 @@ if (algoritmo %in% c("TODOS", "CLARA") &&
       ncol = 5
     ))
   
-  ruta_iter <- file.path(DIR_RESULTS,
+  ruta_iter <- file.path(DIR_MINERIA,
                          paste0("tsne_clara_iterativa_", NOMBRE_BDD, ".png"))
   ggsave(ruta_iter, plot = p_iter, width = 9, height = 7, dpi = 300)
   cat("Gráfico CLARA iterativa guardado:", ruta_iter, "\n")
@@ -600,7 +638,7 @@ if (algoritmo %in% c("TODOS", "PAM") &&
       ncol = 5
     ))
   
-  ruta_iter <- file.path(DIR_RESULTS,
+  ruta_iter <- file.path(DIR_MINERIA,
                          paste0("tsne_pam_iterativa_", NOMBRE_BDD, ".png"))
   ggsave(ruta_iter, plot = p_iter, width = 9, height = 7, dpi = 300)
   cat("Gráfico PAM iterativa guardado:", ruta_iter, "\n")
@@ -644,7 +682,7 @@ agregar_hoja_formateada(wb, "Convergencia_KL",
                         convergencia_export_df,
                         anchos_col = c(15, 18))
 
-ruta_excel <- file.path(DIR_RESULTS, paste0("tsne_coordenadas_", NOMBRE_BDD, ".xlsx"))
+ruta_excel <- file.path(DIR_MINERIA, paste0("tsne_coordenadas_", NOMBRE_BDD, ".xlsx"))
 saveWorkbook(wb, ruta_excel, overwrite = TRUE)
 rm(wb)
 gc(verbose = FALSE)

@@ -13,64 +13,31 @@ source(here::here("Scripts", "00_funciones_globales.R"))
 # =============================================================================
 # PARÁMETROS
 # =============================================================================
-ORGANISMO         <- if (exists("TAXON_GPROFILER")) TAXON_GPROFILER else "hsapiens"
-FUENTES           <- c("GO:BP",     # Gene Ontology — Biological Process
-                       "GO:MF",    # Gene Ontology — Molecular Function
-                       "GO:CC")    # Gene Ontology — Cellular Component
-P_VALOR_UMBRAL    <- 0.05           # umbral de significancia (FDR corregido)
-MIN_GENES_TERMINO <- 3              # mínimo de genes del cluster en el término
-MAX_TERMINOS_PLOT <- 15             # top N términos a graficar por cluster
-MIN_GENES_CLUSTER <- 15             # mínimo de genes requeridos en el cluster para ser analizado
+# Los parámetros del enriquecimiento viven en 00_funciones_globales.R
+# (PARAMS_ENRIQUECIMIENTO) y son los mismos que usa el modelo nulo (script 12).
+PARAMS            <- PARAMS_ENRIQUECIMIENTO
+ORGANISMO         <- PARAMS$organismo
+FUENTES           <- PARAMS$fuentes
+P_VALOR_UMBRAL    <- PARAMS$umbral_fdr          # umbral de significancia (FDR intra-clúster)
+MIN_GENES_TERMINO <- PARAMS$min_interseccion    # mínimo de genes del cluster en el término
+MIN_GENES_CLUSTER <- PARAMS$min_genes_cluster   # mínimo de genes para analizar un cluster
+MAX_TERMINOS_PLOT <- 15                         # top N términos a graficar por cluster
 
-algoritmo <- if(exists("ALGORITMO_DOWNSTREAM")) ALGORITMO_DOWNSTREAM else "AUTO"
-
-# Columna de clustering a analizar
-COL_CLUSTER <- if (algoritmo == "MST-kNN") {
-  "Cluster_MSTKNN_Iter"
-} else if (algoritmo == "K-Means") {
-  "Cluster_KMeans_Iter"
-} else if (algoritmo == "CLARA") {
-  "Cluster_CLARA_Iter"
-} else if (algoritmo == "PAM") {
-  "Cluster_PAM"
-} else {
-  "Cluster_KMeans_Iter"
-}
+algoritmo <- resolver_algoritmo()
 
 # =============================================================================
 # 1. CARGAR TABLA DE GENES AGRUPADOS
 # =============================================================================
 cat("=== CARGANDO GENES AGRUPADOS ===\n")
 
-ruta_pca_excel <- file.path(DIR_RESULTS,
-                            paste0("pca_coordenadas_", NOMBRE_BDD, ".xlsx"))
-
-if (!file.exists(ruta_pca_excel)) {
-  stop("No se encontró el Excel PCA: ", ruta_pca_excel)
-}
-
-hojas <- getSheetNames(ruta_pca_excel)
-if (!"Genes_Agrupados" %in% hojas) {
-  stop("No se encontró la hoja 'Genes_Agrupados'. ",
-       "Ejecuta primero el script de conversión HGNC.")
-}
-
-genes_df <- read.xlsx(ruta_pca_excel,
-                      sheet    = "Genes_Agrupados",
-                      startRow = 2,
-                      colNames = TRUE)
+# Tabla canónica gen -> símbolo -> clúster generada por 08_etiquetas.R
+genes_df <- cargar_genes_clusters()
 
 genes_df$Arbol       <- as.character(genes_df$Arbol)
 genes_df$HGNC_Symbol <- as.character(genes_df$HGNC_Symbol)
 
-# Verificar columna de clustering
-if (!COL_CLUSTER %in% colnames(genes_df)) {
-  cols_disponibles <- grep("^Cluster_", colnames(genes_df), value = TRUE)
-  cat(sprintf("AVISO: '%s' no encontrada. Columnas disponibles: %s\n",
-              COL_CLUSTER, paste(cols_disponibles, collapse = ", ")))
-  COL_CLUSTER <- cols_disponibles[1]
-  cat(sprintf("Usando: %s\n", COL_CLUSTER))
-}
+# Columna de clustering: se detiene con error si no existe (no se sustituye)
+COL_CLUSTER <- resolver_columna_cluster(colnames(genes_df), algoritmo)
 
 clusters_unicos <- sort(unique(na.omit(genes_df[[COL_CLUSTER]])))
 cat(sprintf("Clusters a analizar : %d\n", length(clusters_unicos)))
@@ -78,64 +45,25 @@ cat(sprintf("Genes totales       : %d\n", nrow(genes_df)))
 cat(sprintf("Con símbolo HGNC    : %d\n", sum(!is.na(genes_df$HGNC_Symbol))))
 
 # =============================================================================
-# 2. FUNCIÓN DE ENRIQUECIMIENTO POR CLUSTER
+# 2. FORMATO DE LA TABLA DE UN CLUSTER
+#    La consulta a g:Profiler, los reintentos, el caché y la validación están
+#    en 00_funciones_globales.R (enriquecer_con_cache / consultar_gost).
 # =============================================================================
-enriquecer_cluster <- function(simbolos, cluster_id, organismo,
-                               fuentes, p_umbral, min_genes, bg_universe) {
-  
-  # Filtrar NAs
-  simbolos_validos <- simbolos[!is.na(simbolos) & simbolos != ""]
-  
-  if (length(simbolos_validos) < 3) {
-    cat(sprintf("    Cluster %s: menos de 3 genes válidos. Saltando.\n", cluster_id))
-    return(NULL)
-  }
-  
-  cat(sprintf("    Cluster %s: %d genes → consultando gprofiler2...\n",
-              cluster_id, length(simbolos_validos)))
-  
-  resultado <- tryCatch(
-    gost(query              = simbolos_validos,
-         organism           = organismo,
-         sources            = fuentes,
-         correction_method  = "fdr",
-         user_threshold     = p_umbral,
-         significant        = TRUE,
-         measure_underrepresentation = FALSE,
-         evcodes            = TRUE,    # incluir lista de genes por término
-         custom_bg          = bg_universe),
-    error = function(e) {
-      cat(sprintf("    ERROR en cluster %s: %s\n", cluster_id, e$message))
-      NULL
-    }
-  )
-  
-  if (is.null(resultado) || is.null(resultado$result) ||
-      nrow(resultado$result) == 0) {
-    cat(sprintf("    Cluster %s: sin términos significativos.\n", cluster_id))
-    return(NULL)
-  }
-  
-  res_df <- resultado$result
-  
-  # Filtrar por mínimo de genes del cluster en el término
-  res_df <- res_df[res_df$intersection_size >= min_genes, ]
-  
-  if (nrow(res_df) == 0) return(NULL)
-  
-  # Columnas relevantes + identificador de cluster
+formatear_resultado_cluster <- function(res_df, cluster_id, n_genes) {
+
+  if (is.null(res_df) || nrow(res_df) == 0) return(NULL)
+
   res_df$Cluster         <- cluster_id
-  res_df$N_Genes_Cluster <- length(simbolos_validos)
-  
-  # Seleccionar y renombrar columnas para claridad
+  res_df$N_Genes_Cluster <- n_genes
+
   cols_exportar <- c("Cluster", "N_Genes_Cluster", "source", "term_id",
                      "term_name", "p_value",
                      "intersection_size", "term_size", "query_size",
                      "effective_domain_size", "intersection")
-  
+
   cols_exportar <- cols_exportar[cols_exportar %in% colnames(res_df)]
   res_df        <- res_df[, cols_exportar]
-  
+
   colnames(res_df)[colnames(res_df) == "source"]           <- "Fuente"
   colnames(res_df)[colnames(res_df) == "term_id"]          <- "Term_ID"
   colnames(res_df)[colnames(res_df) == "term_name"]        <- "Termino"
@@ -144,10 +72,10 @@ enriquecer_cluster <- function(simbolos, cluster_id, organismo,
   colnames(res_df)[colnames(res_df) == "term_size"]        <- "Tamano_Termino"
   colnames(res_df)[colnames(res_df) == "query_size"]       <- "Tamano_Query"
   colnames(res_df)[colnames(res_df) == "intersection"]     <- "Genes_en_Termino"
-  
+
   res_df <- res_df[order(res_df$FDR), ]
   rownames(res_df) <- NULL
-  
+
   return(res_df)
 }
 
@@ -166,41 +94,54 @@ cat(sprintf("Fondo (bg) : %d genes únicos\n\n", length(universo_hgnc)))
 dir_cache_enrich <- file.path(DIR_CACHE, "enrichment")
 if (!dir.exists(dir_cache_enrich)) dir.create(dir_cache_enrich, recursive = TRUE)
 
+VERSION_GPROFILER <- obtener_version_gprofiler(ORGANISMO)
+cat(sprintf("g:Profiler : versión %s\n\n", VERSION_GPROFILER))
+
+# Listas de genes por cluster con el criterio común (el mismo del script 12)
+listas_cluster <- construir_listas_cluster(genes_df$HGNC_Symbol,
+                                           genes_df[[COL_CLUSTER]],
+                                           MIN_GENES_CLUSTER)
+n_clusters_analizados <- length(listas_cluster)
+n_desde_cache         <- 0L
+cat(sprintf("Clusters con >= %d genes (analizados): %d de %d\n\n",
+            MIN_GENES_CLUSTER, n_clusters_analizados, length(clusters_unicos)))
+
 resultados_todos <- list()
 resumen_enrich   <- data.frame()
 tiempo_total     <- proc.time()
 
 for (cid in clusters_unicos) {
-  
-  ruta_cache_cid <- file.path(dir_cache_enrich,
-                              paste0("enrich_cluster_", cid, ".rds"))
-  
+
+  clave_cid <- as.character(cid)
+
   simbolos_cid <- genes_df$HGNC_Symbol[
     !is.na(genes_df[[COL_CLUSTER]]) & genes_df[[COL_CLUSTER]] == cid
   ]
-  
-  if (sum(!is.na(simbolos_cid)) < MIN_GENES_CLUSTER) {
+
+  if (!clave_cid %in% names(listas_cluster)) {
     cat(sprintf("  Cluster %s: Omitido (n=%d < %d genes)\n", cid, sum(!is.na(simbolos_cid)), MIN_GENES_CLUSTER))
     res_cid <- NULL
   } else {
-    if (file.exists(ruta_cache_cid)) {
-      cat(sprintf("  Cluster %s: cargando desde caché.\n", cid))
-      res_cid <- readRDS(ruta_cache_cid)
-    } else {
-      res_cid <- enriquecer_cluster(
-        simbolos    = simbolos_cid,
-        cluster_id  = cid,
-        organismo   = ORGANISMO,
-        fuentes     = FUENTES,
-        p_umbral    = P_VALOR_UMBRAL,
-        min_genes   = MIN_GENES_TERMINO,
-        bg_universe = universo_hgnc
-      )
-      saveRDS(res_cid, ruta_cache_cid)
-      Sys.sleep(0.3)  # pausa para no saturar la API
-    }
+    # Caché direccionado por contenido: la clave es un hash de los genes, el
+    # fondo, los parámetros y la versión de g:Profiler (no el número de cluster).
+    res_bruto <- enriquecer_con_cache(
+      genes      = listas_cluster[[clave_cid]],
+      universo   = universo_hgnc,
+      dir_cache  = dir_cache_enrich,
+      params     = PARAMS,
+      version_gp = VERSION_GPROFILER,
+      evcodes    = TRUE,
+      etiqueta   = paste("cluster", cid)
+    )
+    origen <- attr(res_bruto, "origen")
+    if (identical(origen, "cache")) n_desde_cache <- n_desde_cache + 1L
+    cat(sprintf("  Cluster %s: %d genes, %d términos (%s)\n",
+                cid, length(listas_cluster[[clave_cid]]), nrow(res_bruto), origen))
+
+    res_cid <- formatear_resultado_cluster(res_bruto, cid,
+                                           length(listas_cluster[[clave_cid]]))
   }
-  
+
   resultados_todos[[as.character(cid)]] <- res_cid
   
   # Fila de resumen
@@ -240,16 +181,33 @@ if (length(lista_validos) > 0) {
   n_terminos_totales <- 0
 }
 
-cat(sprintf("Clusters con términos significativos: %d de %d\n",
-            sum(resumen_enrich$N_Terminos_Sig > 0), length(clusters_unicos)))
-cat(sprintf("Total términos significativos        : %d\n", n_terminos_totales))
+cat(sprintf("Clusters analizados (>= %d genes)     : %d de %d\n",
+            MIN_GENES_CLUSTER, n_clusters_analizados, length(clusters_unicos)))
+cat(sprintf("Clusters con términos significativos: %d\n",
+            sum(resumen_enrich$N_Terminos_Sig > 0)))
+cat(sprintf("Total términos (FDR < %.2f)          : %d\n",
+            P_VALOR_UMBRAL, n_terminos_totales))
+cat(sprintf("Resultados leídos desde caché        : %d de %d\n",
+            n_desde_cache, n_clusters_analizados))
+
+# Resumen canónico para que el modelo nulo (script 12) verifique que su valor
+# "real" coincide con el de este script.
+saveRDS(list(
+  col_cluster           = COL_CLUSTER,
+  n_clusters_analizados = n_clusters_analizados,
+  n_terminos_total      = n_terminos_totales,
+  n_terminos_bp         = sum(resultados_df$Fuente == "GO:BP"),
+  version_gprofiler     = VERSION_GPROFILER,
+  params                = PARAMS,
+  fecha                 = format(Sys.time(), "%Y-%m-%d %H:%M:%S")
+), file.path(DIR_CACHE, "enriquecimiento_resumen_real.rds"))
 
 # =============================================================================
 # 4. GRÁFICOS — top términos por cluster (solo clusters con resultados)
 # =============================================================================
 cat("\n=== GENERANDO GRÁFICOS ===\n")
 
-dir_graficos <- file.path(DIR_RESULTS, paste0("enrichment_plots_", gsub("-","",tolower(algoritmo))))
+dir_graficos <- file.path(DIR_EVALUACION, paste0("enrichment_plots_", gsub("-","",tolower(algoritmo))))
 if (!dir.exists(dir_graficos)) dir.create(dir_graficos, recursive = TRUE)
 
 # Paleta por fuente
@@ -375,13 +333,16 @@ for (cid in clusters_con_resultados) {
 # Hoja de parámetros
 parametros_df <- data.frame(
   Parametro = c("organismo", "fuentes", "fdr_umbral", "min_genes_termino",
-                "col_cluster", "n_clusters_analizados",
-                "n_clusters_con_resultados", "tiempo_total_s"),
+                "min_genes_cluster", "col_cluster", "n_clusters_total",
+                "n_clusters_analizados", "n_clusters_con_resultados",
+                "n_terminos_fdr",
+                "version_gprofiler", "resultados_desde_cache", "tiempo_total_s"),
   Valor     = c(ORGANISMO, paste(FUENTES, collapse = ", "),
                 P_VALOR_UMBRAL, MIN_GENES_TERMINO,
-                COL_CLUSTER, length(clusters_unicos),
-                length(clusters_con_resultados),
-                round(tiempo_total, 1))
+                MIN_GENES_CLUSTER, COL_CLUSTER, length(clusters_unicos),
+                n_clusters_analizados, length(clusters_con_resultados),
+                n_terminos_totales,
+                VERSION_GPROFILER, n_desde_cache, round(tiempo_total, 1))
 )
 
 wb <- agregar_hoja_formateada(wb, "Parametros",
@@ -389,7 +350,7 @@ wb <- agregar_hoja_formateada(wb, "Parametros",
                               parametros_df,
                               anchos_col = c(30, 40))
 
-ruta_excel <- file.path(DIR_RESULTS,
+ruta_excel <- file.path(DIR_EVALUACION,
                         paste0("enrichment_funcional_", gsub("-","",tolower(algoritmo)), "_", NOMBRE_BDD, ".xlsx"))
 saveWorkbook(wb, ruta_excel, overwrite = TRUE)
 cat("Excel guardado:", ruta_excel, "\n")

@@ -9,16 +9,16 @@ library(stringr)
 source(here::here("Scripts", "config.R"))
 source(here::here("Scripts", "00_funciones_globales.R"))
 
-algoritmo <- if(exists("ALGORITMO_DOWNSTREAM")) ALGORITMO_DOWNSTREAM else "AUTO"
+algoritmo <- resolver_algoritmo()
 
 # 1. Cargar los datos
-ruta_excel <- file.path(DIR_RESULTS,
+ruta_excel <- file.path(DIR_EVALUACION,
                             paste0("enrichment_funcional_", gsub("-","",tolower(algoritmo)), "_", NOMBRE_BDD, ".xlsx"))
 df_todos <- read.xlsx(ruta_excel, sheet = "Todos_los_Terminos", startRow = 2)
 
 # 2. Parámetros de filtrado
 FUENTE_ANALIZAR <- "GO:BP" # Nos enfocamos en Procesos Biológicos
-MIN_CLUSTERS    <- 2       # El término debe aparecer en al menos 2 clusters distintos
+MIN_CLUSTERS    <- 1       # El término debe aparecer en al menos 2 clusters distintos
 TOP_N_TERMINOS  <- 25      # Máximo de términos a graficar (para que no colapse el gráfico)
 
 # 3. Filtrar y procesar datos
@@ -79,6 +79,6 @@ if (nrow(terminos_compartidos) == 0) {
     )
   
   # 5. Mostrar y guardar
-  ruta_plot <- file.path(DIR_RESULTS, paste0("Grafico_Burbujas_Cruzado_", gsub("-","",tolower(algoritmo)), "_", NOMBRE_BDD, ".png"))
+  ruta_plot <- file.path(DIR_EVALUACION, paste0("Grafico_Burbujas_Cruzado_", gsub("-","",tolower(algoritmo)), "_", NOMBRE_BDD, ".png"))
   ggsave(ruta_plot, plot = p_cruzado, width = 12, height = 8, dpi = 300)
 }

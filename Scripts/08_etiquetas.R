@@ -23,15 +23,15 @@ ESPECIE       <- if (exists("TAXON_ID")) TAXON_ID else 9606   # Definido en conf
 # =============================================================================
 cat("=== CARGANDO Y ACTUALIZANDO ASIGNACIONES ===\n")
 
-ruta_pca_excel <- file.path(DIR_RESULTS,
+ruta_pca_excel <- file.path(DIR_MINERIA,
                             paste0("pca_coordenadas_", NOMBRE_BDD, ".xlsx"))
 
 if (!file.exists(ruta_pca_excel)) {
   stop("No se encontró el Excel PCA: ", ruta_pca_excel,
-       "\nEjecuta primero el script 05d_reduccion_dimensional_PCA.R")
+       "\nEjecuta primero el script 06c_reduccion_dimensional_PCA.R")
 }
 
-# Leer coordenadas (que pueden no tener las columnas iterativas si 05d corrió antes)
+# Leer coordenadas (que pueden no tener las columnas iterativas si 06c corrió antes)
 wb_pca       <- loadWorkbook(ruta_pca_excel)
 coords_full  <- read.xlsx(wb_pca,
                           sheet    = "Coordenadas_PCA",
@@ -43,7 +43,7 @@ cols_no_cluster <- grep("^Cluster_", colnames(coords_full), invert = TRUE, value
 coords_base <- coords_full[, cols_no_cluster, drop = FALSE]
 
 # 2. Refrescar todas las asignaciones desde los archivos de resultados
-res_unidos <- unir_etiquetas_clustering(coords_base, DIR_RESULTS)
+res_unidos <- unir_etiquetas_clustering(coords_base, DIR_MINERIA)
 coords_full <- res_unidos$coords_df
 
 # 3. Guardar las coordenadas actualizadas de vuelta en el Excel
@@ -213,6 +213,10 @@ cat(sprintf("  Con símbolo HGNC    : %d (%.1f%%)\n",
 cat(sprintf("  Sin símbolo (NA)    : %d (%.1f%%)\n",
             n_sin_simbolo, 100 * n_sin_simbolo / nrow(hgnc_df)))
 
+# La conversión corresponde a la etapa de Transformación (no usa los clústeres);
+# las listas por clúster que se generan más abajo, a la de Minería de datos.
+exportar_conversion_hgnc(hgnc_df)
+
 # =============================================================================
 # 5. UNIR CONVERSIÓN CON ASIGNACIONES
 # =============================================================================
@@ -234,6 +238,10 @@ print(head(genes_df[, 1:5], 5))
 # =============================================================================
 # 6. AGREGAR HOJA AL EXCEL PCA EXISTENTE
 # =============================================================================
+# Tabla canónica para los scripts posteriores (09, 12, 18, evaluacion_sesgo).
+# El Excel que se escribe a continuación queda solo como reporte.
+guardar_genes_clusters(genes_df)
+
 cat("\n=== AGREGANDO HOJA AL EXCEL ===\n")
 
 wb <- loadWorkbook(ruta_pca_excel)
@@ -261,22 +269,8 @@ cat("Hoja 'Genes_Agrupados' agregada a:", ruta_pca_excel, "\n")
 # =============================================================================
 cat("\n=== EXPORTANDO LISTAS POR CLUSTER ===\n")
 
-algoritmo <- if(exists("ALGORITMO_DOWNSTREAM")) ALGORITMO_DOWNSTREAM else "AUTO"
-
-col_lista <- if (algoritmo == "MST-kNN" && "Cluster_MSTKNN_Iter" %in% cols_cluster) {
-  "Cluster_MSTKNN_Iter"
-} else if (algoritmo == "K-Means" && "Cluster_KMeans_Iter" %in% cols_cluster) {
-  "Cluster_KMeans_Iter"
-} else if (algoritmo == "CLARA" && "Cluster_CLARA_Iter" %in% cols_cluster) {
-  "Cluster_CLARA_Iter"
-} else if (algoritmo == "PAM" && "Cluster_PAM" %in% cols_cluster) {
-  "Cluster_PAM"
-} else {
-  # Fallback si está en AUTO o no se encuentra la columna iterada
-  if ("Cluster_KMeans_Iter" %in% cols_cluster) "Cluster_KMeans_Iter" else
-    if ("Cluster_MSTKNN_Iter" %in% cols_cluster) "Cluster_MSTKNN_Iter" else
-      cols_cluster[1]
-}
+algoritmo <- resolver_algoritmo()
+col_lista <- resolver_columna_cluster(cols_cluster, algoritmo)
 
 cat(sprintf("Algoritmo objetivo: %s\n", algoritmo))
 cat(sprintf("Columna de clustering para listas: %s\n", col_lista))
@@ -333,7 +327,7 @@ wb_listas <- agregar_hoja_formateada(
   anchos_col   = "auto"
 )
 
-ruta_listas <- file.path(DIR_RESULTS,
+ruta_listas <- file.path(DIR_MINERIA,
                          paste0("hgnc_listas_", gsub("-","", tolower(algoritmo)), "_", NOMBRE_BDD, ".xlsx"))
 saveWorkbook(wb_listas, ruta_listas, overwrite = TRUE)
 

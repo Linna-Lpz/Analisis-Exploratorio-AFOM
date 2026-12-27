@@ -208,7 +208,7 @@ for (ke in k_extra) {
                                 anchos_col   = "auto")
 }
 
-ruta_excel <- file.path(DIR_RESULTS, "kmeans_resultados.xlsx")
+ruta_excel <- file.path(DIR_MINERIA, "kmeans_resultados.xlsx")
 saveWorkbook(wb, ruta_excel, overwrite = TRUE)
 cat("Resultados guardados en:", ruta_excel, "\n")
 cat(sprintf("Resumen: k óptimo = %d | Silhouette = %.3f\n",

@@ -25,7 +25,7 @@ if (file.exists(ruta_cache_matriz)) {
 } else {
   cat("Caché RDS no encontrado. Leyendo desde CSV...\n")
   matriz_cuadrada <- as.matrix(
-    read.table(file.path(DIR_RESULTS, "matriz_rf_conjunto.csv"),
+    read.table(file.path(DIR_TRANSFORMACION, "matriz_rf_conjunto.csv"),
                sep = ";", header = TRUE, row.names = 1, check.names = FALSE)
   )
   saveRDS(matriz_cuadrada, ruta_cache_matriz)
@@ -222,7 +222,7 @@ for (esc in escenarios) {
   
   # Guardar red PNG de ESTE escenario
   ruta_png_esc <- file.path(
-    DIR_RESULTS,
+    DIR_MINERIA,
     paste0("mstknn_red_", esc$nombre_corto, "_k", k_encontrado, ".png")
   )
   
@@ -367,7 +367,7 @@ if (length(resultados_escenarios) > 0) {
   cat("AVISO: No se generaron redes PNG (todos los escenarios fallaron).\n")
 }
 
-ruta_excel <- file.path(DIR_RESULTS, "mstknn_resultados.xlsx")
+ruta_excel <- file.path(DIR_MINERIA, "mstknn_resultados.xlsx")
 saveWorkbook(wb, ruta_excel, overwrite = TRUE)
 
 cat("Resultados completos guardados en:", ruta_excel, "\n")

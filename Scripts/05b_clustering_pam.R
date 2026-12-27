@@ -144,7 +144,7 @@ wb <- agregar_hoja_formateada(wb           = wb,
                               datos        = medoides_df,
                               anchos_col   = "auto")
 
-ruta_excel <- file.path(DIR_RESULTS, "pam_resultados.xlsx")
+ruta_excel <- file.path(DIR_MINERIA, "pam_resultados.xlsx")
 saveWorkbook(wb, ruta_excel, overwrite = TRUE)
 
 cat("Resultados completos guardados en:", ruta_excel, "\n")

@@ -111,7 +111,7 @@ agregar_hoja_formateada(wb, "Arboles_Duplicados", "ÁRBOLES DUPLICADOS",
                         duplicados_df, anchos_col = c(60, 18, 18))
 
 # Guardar el libro
-ruta_especies_output <- file.path(DIR_RESULTS, paste0("especies_analisis_", NOMBRE_BDD, ".xlsx"))
+ruta_especies_output <- file.path(DIR_SELECCION, paste0("especies_analisis_", NOMBRE_BDD, ".xlsx"))
 saveWorkbook(wb, ruta_especies_output, overwrite = TRUE)
 
 cat("Archivo guardado:", ruta_especies_output, "\n")

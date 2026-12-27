@@ -13,7 +13,7 @@ source(here::here("Scripts", "config.R"))
 source(here::here("Scripts", "00_funciones_globales.R"))
 
 # Definir ruta del Excel generado por script 01 (permite ejecución aislada)
-ruta_especies_output <- file.path(DIR_RESULTS,
+ruta_especies_output <- file.path(DIR_SELECCION,
                                   paste0("especies_analisis_", NOMBRE_BDD, ".xlsx"))
 
 if (!file.exists(ruta_especies_output)) {
@@ -197,7 +197,7 @@ agregar_hoja_formateada(wb, "Ranking_Medioide", titulo_dinamico,
                         ranking, anchos_col = "auto")
 
 # Guardar el libro
-ruta_medioide_output <- file.path(DIR_RESULTS, paste0("ranking_medioide_", NOMBRE_BDD, ".xlsx"))
+ruta_medioide_output <- file.path(DIR_PREPROCESAMIENTO, paste0("ranking_medioide_", NOMBRE_BDD, ".xlsx"))
 saveWorkbook(wb, ruta_medioide_output, overwrite = TRUE)
 
 cat("Ranking guardado:", ruta_medioide_output, "\n")
