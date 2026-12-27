@@ -121,7 +121,7 @@ if (length(args_cli) >= 1) {
   }
   UMBRAL_INJERTO <- umbral_arg
 } else {
-  UMBRAL_INJERTO <- 0.25  # se excluyen árboles con proporción injertada > umbral
+  UMBRAL_INJERTO <- 0.50  # se excluyen árboles con proporción injertada > umbral
                           # (0.50 = análisis principal; 0.25 / 0.10 = variantes estrictas;
                           #  Inf = autoprueba, no excluye nada)
 }
